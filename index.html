@@ -72,6 +72,13 @@
             <div id="persona-resumen" class="registro-seleccion" aria-live="polite" hidden>
               <span id="cat-auto" class="cat-auto">—</span>
             </div>
+            <!-- Sólo para receptores con `vehiculos` en el catálogo (Quiroz). -->
+            <label id="vehiculo-campo" class="registro-vehiculo" hidden>
+              Vehículo
+              <select id="vehiculo">
+                <option value="">Elige el vehículo…</option>
+              </select>
+            </label>
           </div>
           <label class="autocomplete">
             Registrado por
@@ -365,6 +372,7 @@
           <dl class="confirm-summary">
             <div class="confirm-persona"><dt>Persona</dt><dd id="c-persona"></dd></div>
             <div class="confirm-categoria"><dt>Categoría</dt><dd id="c-categoria"></dd></div>
+            <div id="c-vehiculo-row" hidden><dt>Vehículo</dt><dd id="c-vehiculo"></dd></div>
             <div><dt>Vales</dt><dd id="c-vales"></dd></div>
             <!-- Folios reservados del inventario de Combusa: un renglón por
                  vale, con su monto ("$200 · Folio 117700"). Se oculta si

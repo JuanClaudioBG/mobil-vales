@@ -2099,6 +2099,18 @@ tr.inv-row--vencido td {
   font-size: 0.85rem;
   padding: 0.3rem 0.6rem;
 }
+/* «Vehículo» (sólo Quiroz) bajo la persona, y su renglón en Historial. */
+.registro-vehiculo {
+  display: block;
+  margin-top: 0.8rem;
+}
+.hist-vehiculo {
+  display: block;
+  margin-top: 0.15rem;
+  color: var(--text);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
 .registro-seleccion .badge--empleado,
 .registro-seleccion .badge--familia,
 .registro-seleccion .badge--socio {

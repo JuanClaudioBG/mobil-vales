@@ -969,4 +969,95 @@ await prueba("vale esquema 2 no puede usar la ruta histórica (inventario sin as
   await intacto("E2", antes);
 });
 
+// --- Vehículo de la entrega (Quiroz) ----------------------------------------
+// Alta de una entrega de varios vales con el mismo vehículo, como doSave().
+function entregaCon(vehiculo, folios, batchId, nombre = "Quiroz") {
+  const writes = [];
+  folios.forEach((folio, i) => {
+    const id = `${batchId}-${i}`;
+    const datos = valeDatos(folio, batchId, nombre);
+    if (vehiculo !== undefined) datos.vehiculo = vehiculo;
+    writes.push(wAsignar(folio, nombre, batchId, id), wCrearVale(id, datos));
+  });
+  return writes;
+}
+
+await prueba("vehículo: entrega de 3 vales con Ram y otra de 2 con Suburban, aceptadas", async () => {
+  for (const f of ["117700", "117701", "117702", "117703", "117704"]) await sembrarFolio(f);
+  assert.ok((await comoApp(entregaCon("Ram", ["117700", "117701", "117702"], "lote-ram"))).ok);
+  assert.ok((await comoApp(entregaCon("Suburban", ["117703", "117704"], "lote-sub"))).ok);
+  for (let i = 0; i < 3; i++) assert.equal((await leer("vales", `lote-ram-${i}`)).vehiculo, "Ram");
+  for (let i = 0; i < 2; i++) assert.equal((await leer("vales", `lote-sub-${i}`)).vehiculo, "Suburban");
+});
+
+await prueba("vehículo: valor fuera de la lista, vacío o no texto, rechazado sin escrituras", async () => {
+  await sembrarFolio("117700");
+  for (const malo of ["Camión", "", "ram", 1, true]) {
+    rechazado(await comoApp(entregaCon(malo, ["117700"], "lote-x")), `vehiculo=${JSON.stringify(malo)}`);
+  }
+  assert.equal(await leer("vales", "lote-x-0"), null);
+  assert.equal((await leer("inventario", "117700")).status, "disponible");
+});
+
+await prueba("vehículo: cliente publicado (sin el campo) sigue registrando; Daniel no lo hereda", async () => {
+  await sembrarFolio("117700"); await sembrarFolio("117701");
+  await registrar("V1", "117700", "lote-1"); // exactamente lo que envía el cliente publicado
+  assert.ok((await comoApp(entregaCon(undefined, ["117701"], "lote-d", "Daniel"))).ok);
+  assert.equal("vehiculo" in (await leer("vales", "V1")), false);
+  assert.equal("vehiculo" in (await leer("vales", "lote-d-0")), false);
+});
+
+await prueba("vehículo: el cliente anterior registra a Quiroz sin el campo (entrega de 2 vales)", async () => {
+  await sembrarFolio("117700"); await sembrarFolio("117701");
+  assert.ok((await comoApp(entregaCon(undefined, ["117700", "117701"], "lote-q"))).ok);
+  for (let i = 0; i < 2; i++) {
+    const v = await leer("vales", `lote-q-${i}`);
+    assert.equal(v.nombre, "Quiroz"); assert.equal("vehiculo" in v, false);
+  }
+});
+
+await prueba("vehículo: sólo Quiroz; Daniel con Ram se rechaza entera, sin escrituras", async () => {
+  await sembrarFolio("117700"); await sembrarFolio("117701");
+  rechazado(await comoApp(entregaCon("Ram", ["117700", "117701"], "lote-dr", "Daniel")), "Daniel con Ram");
+  for (const otro of ["quiroz", "Quiroz ", "Alex"]) {
+    rechazado(await comoApp(entregaCon("Suburban", ["117700"], "lote-o", otro)), `${JSON.stringify(otro)} con Suburban`);
+  }
+  for (const id of ["lote-dr-0", "lote-dr-1", "lote-o-0"]) assert.equal(await leer("vales", id), null);
+  for (const f of ["117700", "117701"]) assert.equal((await leer("inventario", f)).status, "disponible");
+});
+
+await prueba("vehículo: anular y devolver un vale con vehículo, aceptado; el vehículo se conserva", async () => {
+  await sembrarFolio("117700");
+  assert.ok((await comoApp(entregaCon("Suburban", ["117700"], "lote-s"))).ok);
+  assert.ok((await comoApp([wAnular("lote-s-0"), wDevolver("117700", "lote-s-0")])).ok);
+  const v = await leer("vales", "lote-s-0");
+  assert.equal(v.anulado, true); assert.equal(v.vehiculo, "Suburban");
+});
+
+await prueba("vehículo: cambiarlo, quitarlo o añadirlo al anular, rechazado", async () => {
+  await sembrarFolio("117700"); await sembrarFolio("117701");
+  assert.ok((await comoApp(entregaCon("Ram", ["117700"], "lote-r"))).ok);
+  await registrar("SIN", "117701", "lote-sin");
+  const anularCon = (id, cambios, quitar = []) => {
+    const w = wAnular(id);
+    Object.assign(w.update.fields, fields(cambios));
+    w.updateMask.fieldPaths.push(...Object.keys(cambios), ...quitar);
+    return w;
+  };
+  rechazado(await comoApp([anularCon("lote-r-0", { vehiculo: "Suburban" }), wDevolver("117700", "lote-r-0")]), "cambiar vehículo al anular");
+  rechazado(await comoApp([anularCon("lote-r-0", {}, ["vehiculo"]), wDevolver("117700", "lote-r-0")]), "quitar vehículo al anular");
+  rechazado(await comoApp([anularCon("SIN", { vehiculo: "Ram" }), wDevolver("117701", "SIN")]), "añadir vehículo al anular");
+  assert.equal((await leer("vales", "lote-r-0")).vehiculo, "Ram");
+  assert.equal((await leer("vales", "lote-r-0")).anulado, false);
+  assert.equal("vehiculo" in (await leer("vales", "SIN")), false);
+});
+
+await prueba("vehículo: un histórico de Quiroz sin vehículo se sigue anulando", async () => {
+  await sembrarVale("HQ", { nombre: "Quiroz", categoria: "Empleado", monto: 500, registradoPor: "Pruebas",
+    fechaVale: new Date("2026-08-10T12:00:00Z"), anulado: false });
+  assert.ok((await comoApp([wAnular("HQ")])).ok);
+  const v = await leer("vales", "HQ");
+  assert.equal(v.anulado, true); assert.equal("vehiculo" in v, false);
+});
+
 console.log(`\n✅ ${n} comprobaciones de reglas OK (emulador; vínculo por ID exacto)\n`);

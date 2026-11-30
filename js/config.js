@@ -98,7 +98,8 @@ export const PERSONAS = [
   { nombre: "Operaciones (General)", categoria: "Empleado", depto: "Operaciones" },
   // Empleados — Logística
   { nombre: "Juan Ramon", categoria: "Empleado", depto: "Logística" },
-  { nombre: "Quiroz", categoria: "Empleado", depto: "Logística" },
+  // `vehiculos`: Registro pide elegir uno y lo guarda en toda la entrega.
+  { nombre: "Quiroz", categoria: "Empleado", depto: "Logística", vehiculos: ["Ram", "Suburban"] },
   { nombre: "Daniel", categoria: "Empleado", depto: "Logística" },
   // Empleados — Soporte
   { nombre: "Lucio", categoria: "Empleado", depto: "Soporte" },

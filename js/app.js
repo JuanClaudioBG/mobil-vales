@@ -152,6 +152,10 @@ const cFoliosRow = $("#c-folios-row");
 const cTotal = $("#c-total");
 const cFecha = $("#c-fecha");
 const cRegistrado = $("#c-registrado");
+const cVehiculo = $("#c-vehiculo");
+const cVehiculoRow = $("#c-vehiculo-row");
+const vehiculoCampo = $("#vehiculo-campo");
+const vehiculoSelect = $("#vehiculo");
 const btnCancelar = $("#btn-cancelar");
 const btnConfirmar = $("#btn-confirmar");
 
@@ -619,6 +623,19 @@ function updateCategoriaAuto() {
     catAuto.textContent = "—";
     catAuto.className = "cat-auto";
   }
+  actualizarVehiculo(p);
+}
+
+// «Vehículo» sólo para quien tenga `vehiculos` en el catálogo (Quiroz). Cada
+// cambio de persona lo vacía: empieza sin selección y hay que elegir.
+function actualizarVehiculo(p) {
+  const lista = p && Array.isArray(p.vehiculos) ? p.vehiculos : [];
+  vehiculoSelect.length = 1; // deja sólo «Elige el vehículo…»
+  for (const v of lista) vehiculoSelect.add(new Option(v, v));
+  vehiculoSelect.value = "";
+  // Obligatorio, pero con el aviso de la app (no el globo nativo del navegador).
+  vehiculoSelect.setAttribute("aria-required", String(lista.length > 0));
+  vehiculoCampo.hidden = lista.length === 0;
 }
 
 // Fecha del vale por defecto = hoy (oculta salvo que se active el backdating).
@@ -921,11 +938,20 @@ valeForm.addEventListener("submit", async (e) => {
     notas: notasInput.value.trim(),
     fechaValeStr,
   };
+  // Vehículo de toda la entrega (todos los vales del carrito llevan el mismo).
+  const vehiculos = persona && Array.isArray(persona.vehiculos) ? persona.vehiculos : [];
+  if (vehiculos.length) base.vehiculo = vehiculoSelect.value;
 
   const problema = validarBase(base);
   if (problema) {
     formError.textContent = problema;
     formError.hidden = false;
+    return;
+  }
+  if (vehiculos.length && !vehiculos.includes(base.vehiculo)) {
+    formError.textContent = "Elige el vehículo de la entrega.";
+    formError.hidden = false;
+    vehiculoSelect.focus();
     return;
   }
 
@@ -1077,6 +1103,8 @@ function validarBase(d) {
 function openConfirm(base, items, picks) {
   cPersona.textContent = base.nombre;
   cCategoria.textContent = base.categoria;
+  cVehiculoRow.hidden = !base.vehiculo;
+  cVehiculo.textContent = base.vehiculo || "";
   const n = items.length;
   cVales.textContent = `${n} ${n === 1 ? "vale" : "vales"} · ${resumenVales(items)}`;
   mostrarFolios(picks, items);
@@ -1259,6 +1287,7 @@ async function doSave() {
         qrCode,
       };
       if (base.notas) docData.notas = base.notas; // opcional
+      if (base.vehiculo) docData.vehiculo = base.vehiculo; // sólo si el receptor lo pide
       if (pick) {
         docData.folio = pick.folio;
         if (pick.vencimiento) docData.vencimiento = pick.vencimiento;
@@ -2261,6 +2290,14 @@ function montoCelda(monto) {
 
 /* Etiqueta de un vale anulado en el Historial, con la fecha de anulación si
    quedó guardada (los anulados antiguos pueden no tener anuladoEn). */
+// Vehículo de la entrega bajo el nombre (sólo si el vale lo trae; los
+// anteriores y los de otros receptores no muestran nada).
+function vehiculoHtml(v) {
+  return typeof v.vehiculo === "string" && v.vehiculo
+    ? `<span class="hist-vehiculo">Vehículo: ${escapeHtml(v.vehiculo)}</span>`
+    : "";
+}
+
 function anuladoHtml(v) {
   const d = toDate(v.anuladoEn);
   const fecha = d
@@ -2300,7 +2337,7 @@ function renderHistorial() {
     const tr = document.createElement("tr");
     tr.className = "row-" + catSlug(v.categoria) + (anulado ? " row-hist-anulada" : "");
     tr.innerHTML = `
-      <td class="hist-nombre">${escapeHtml(v.nombre)}${folioHtml(v)}${anulado ? anuladoHtml(v) : ""}</td>
+      <td class="hist-nombre">${escapeHtml(v.nombre)}${vehiculoHtml(v)}${folioHtml(v)}${anulado ? anuladoHtml(v) : ""}</td>
       <td class="hist-folio">${folioDe(v) ? `Folio ${escapeHtml(formatFolio(folioDe(v)))}` : "Sin folio"}</td>
       <td class="col-categoria"><span class="badge badge--${catSlug(v.categoria)}">${escapeHtml(
       v.categoria

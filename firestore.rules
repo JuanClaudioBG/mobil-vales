@@ -42,6 +42,9 @@ rules_version = '2';
 //                                 vale físico de Combusa asignado a este vale)
 //    - vencimiento:    string    (opcional, "YYYY-MM-DD"; vencimiento del vale
 //                                 físico asignado)
+//    - vehiculo:       string    (opcional, 'Ram' | 'Suburban', sólo si
+//                                 nombre == 'Quiroz'; vehículo de la entrega,
+//                                 igual en todos los vales del lote)
 //    - fecha:          timestamp (LEGACY; documentos antiguos usaban este campo
 //                                 en vez de 'fechaVale'. Se permite para poder
 //                                 actualizarlos/anularlos.)
@@ -87,8 +90,17 @@ service cloud.firestore {
       return request.resource.data.keys().hasOnly(
         ['nombre', 'categoria', 'monto', 'fechaVale', 'fecha', 'createdAt',
          'registradoPor', 'notas', 'anulado', 'anuladoEn', 'batchId', 'qrCode',
-         'folio', 'vencimiento', 'esquema']
+         'folio', 'vencimiento', 'esquema', 'vehiculo']
       );
+    }
+
+    // Vehículo de la entrega. Opcional (los vales anteriores y el cliente
+    // anterior no lo llevan), pero si viene sólo vale para Quiroz, con el
+    // mismo `nombre` que guarda la app (PERSONAS en config.js).
+    function isValidOptionalVehiculo() {
+      return !('vehiculo' in request.resource.data) ||
+             (request.resource.data.nombre == 'Quiroz' &&
+              request.resource.data.vehiculo in ['Ram', 'Suburban']);
     }
 
     function isValidString(field, minLen, maxLen) {
@@ -151,6 +163,7 @@ service cloud.firestore {
              isValidOptionalBatchId() &&
              isValidOptionalQrCode() &&
              isValidOptionalFolio() &&
+             isValidOptionalVehiculo() &&
              (!('esquema' in request.resource.data) || request.resource.data.esquema == 2);
     }
 
