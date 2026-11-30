@@ -2351,6 +2351,20 @@ tr.inv-row--vencido td {
   max-height: calc(100vh - 2rem);
   max-height: calc(100dvh - 2rem);
   overflow: hidden;
+  /* Lado del QR y su margen blanco: el QR se dibuja de forma asíncrona y,
+     sin reservar su sitio, la tarjeta (centrada) cambiaba de alto y movía
+     la × y «Siguiente» al aparecer el QR o al pasar de vale. */
+  --qr-lado: min(80vw, 280px);
+  --qr-margen: 12px;
+}
+#qr-canvas {
+  padding: var(--qr-margen);
+  min-width: calc(var(--qr-lado) + 2 * var(--qr-margen));
+  min-height: calc(var(--qr-lado) + 2 * var(--qr-margen));
+}
+#qr-canvas img,
+#qr-canvas canvas {
+  width: var(--qr-lado);
 }
 .qr-body {
   flex: 0 1 auto;
@@ -2409,14 +2423,11 @@ tr.inv-row--vencido td {
   .qr-canvas-wrap {
     margin-bottom: 0.35rem;
   }
-  #qr-canvas {
-    padding: 8px; /* margen blanco del QR */
-  }
   /* Cuadrado y legible: hasta 280 px, menos sólo si la pantalla es baja;
      por debajo de 200 px ya no se encoge y el cuerpo se desplaza. */
-  #qr-canvas img,
-  #qr-canvas canvas {
-    width: clamp(min(200px, 72vw), calc(100dvh - 25.25rem), min(80vw, 280px));
+  .qr-card {
+    --qr-lado: clamp(min(200px, 72vw), calc(100dvh - 25.25rem), min(80vw, 280px));
+    --qr-margen: 8px; /* margen blanco del QR */
   }
   .qr-code,
   .qr-vence {
