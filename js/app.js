@@ -166,6 +166,7 @@ const adminPinCancel = $("#admin-pin-cancel");
 // Modal de QR del vale
 const qrModal = $("#qr-modal");
 const qrProgress = $("#qr-progress");
+const qrBody = $("#qr-body");
 const qrNombre = $("#qr-nombre");
 const qrCategoria = $("#qr-categoria");
 const qrMonto = $("#qr-monto");
@@ -1494,6 +1495,7 @@ async function renderQrVale() {
   const total = qrQueue.length;
   const token = ++qrRenderToken;
 
+  qrBody.scrollTop = 0; // cada vale empieza arriba, con su contador a la vista
   qrProgress.hidden = total <= 1;
   qrProgress.textContent = `Vale ${qrIndex + 1} de ${total}`;
 
@@ -1739,6 +1741,8 @@ qrPrev.addEventListener("click", () => {
     renderQrVale(); // regenera QR y datos del vale anterior
   }
 });
+// × del visor: el mismo cierre que Escape o tocar fuera (sólo interfaz).
+$("#qr-close").addEventListener("click", closeQrModal);
 // Cerrar al tocar fuera de la tarjeta.
 qrModal.addEventListener("click", (e) => {
   if (e.target === qrModal) closeQrModal();

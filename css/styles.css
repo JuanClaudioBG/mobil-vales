@@ -2342,9 +2342,104 @@ tr.inv-row--vencido td {
 }
 
 /* Ajustes de la auditoría visual: conservar marca y estructura actuales. */
+/* Visor del QR: la tarjeta no se desplaza entera. Sólo .qr-body se desplaza
+   si no cabe; la × y Anterior/Siguiente quedan siempre a la vista. */
 .qr-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 2rem);
   max-height: calc(100dvh - 2rem);
+  overflow: hidden;
+}
+.qr-body {
+  flex: 0 1 auto;
+  min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.qr-actions {
+  flex: none;
+}
+.qr-title {
+  padding-inline: 2.5rem; /* deja libre la esquina de la × */
+}
+.qr-close {
+  position: absolute;
+  top: 0.35rem;
+  right: 0.35rem;
+  z-index: 1;
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 1.7rem;
+  font-weight: 400;
+  line-height: 1;
+}
+.qr-close:hover,
+.qr-close:focus-visible {
+  color: var(--text);
+}
+@media (max-width: 768px) {
+  /* Respeta el área segura y la altura visible real de Safari (dvh). */
+  .qr-modal {
+    padding: max(0.5rem, env(safe-area-inset-top, 0px)) 0.5rem
+      max(0.5rem, env(safe-area-inset-bottom, 0px));
+  }
+  .qr-card {
+    padding: 0.75rem;
+    max-height: calc(100vh - 1rem);
+    max-height: calc(100dvh - 1rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  }
+  .qr-progress {
+    margin-bottom: 0.35rem;
+    padding: 0.1rem 0.6rem;
+  }
+  .qr-title {
+    margin-bottom: 0.25rem;
+    font-size: 1.15rem;
+  }
+  .qr-meta {
+    margin-bottom: 0.45rem;
+  }
+  .qr-canvas-wrap {
+    margin-bottom: 0.35rem;
+  }
+  #qr-canvas {
+    padding: 8px; /* margen blanco del QR */
+  }
+  /* Cuadrado y legible: hasta 280 px, menos sólo si la pantalla es baja;
+     por debajo de 200 px ya no se encoge y el cuerpo se desplaza. */
+  #qr-canvas img,
+  #qr-canvas canvas {
+    width: clamp(min(200px, 72vw), calc(100dvh - 25.25rem), min(80vw, 280px));
+  }
+  .qr-code,
+  .qr-vence {
+    margin-bottom: 0.15rem;
+  }
+  .qr-hint {
+    margin-bottom: 0.45rem;
+    font-size: 0.85rem;
+  }
+  .qr-share-actions {
+    flex-direction: row;
+    margin-bottom: 0.25rem;
+  }
+  .qr-share-actions button {
+    width: auto;
+  }
+  .qr-done {
+    margin-bottom: 0.1rem;
+    font-size: 0.85rem;
+  }
+  .qr-actions {
+    padding-top: 0.45rem;
+  }
 }
 .toast--error {
   background: #3a1d1d;
