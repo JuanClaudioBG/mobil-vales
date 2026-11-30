@@ -97,9 +97,9 @@ export const PERSONAS = [
   { nombre: "Héctor", categoria: "Empleado", depto: "Operaciones" },
   { nombre: "Operaciones (General)", categoria: "Empleado", depto: "Operaciones" },
   // Empleados — Logística
-  { nombre: "Alex", categoria: "Empleado", depto: "Logística" },
   { nombre: "Juan Ramon", categoria: "Empleado", depto: "Logística" },
   { nombre: "Quiroz", categoria: "Empleado", depto: "Logística" },
+  { nombre: "Daniel", categoria: "Empleado", depto: "Logística" },
   // Empleados — Soporte
   { nombre: "Lucio", categoria: "Empleado", depto: "Soporte" },
   { nombre: "Emmanuel", categoria: "Empleado", depto: "Soporte" },
