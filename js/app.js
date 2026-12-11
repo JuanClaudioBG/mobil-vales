@@ -55,6 +55,9 @@ import {
   stretchCutoff,
   comparableRange,
   operationPulse,
+  weeklySpend,
+  weeklyReading,
+  isoDay,
 } from "./dashboard-data.js";
 import {
   initInventario,
@@ -239,6 +242,9 @@ const dashDetailTools = $("#dash-detail-tools");
 const dashDetailQ = $("#dash-detail-q");
 const dashDetailQStatus = $("#dash-detail-q-status");
 const dashDetailDays = $("#dash-detail-days");
+const dashDetailWeeks = $("#dash-detail-weeks");
+const dashDetailWeeksBars = $("#dash-detail-weeks-bars");
+const dashDetailWeeksRead = $("#dash-detail-weeks-read");
 const dashDetailEmpty = $("#dash-detail-empty");
 const dashChartCanvas = $("#dash-chart");
 const dashChartWrap = $("#dash-chart-wrap");
@@ -2588,7 +2594,7 @@ function renderDashboard() {
     records.map((r) => r.nombre || "Sin nombre")
   );
   renderDashTop(ranking, colors, dashPrevComparison(records, ranking, presetMonth));
-  renderDashDetail(filtered);
+  renderDashDetail(filtered, records);
   renderDashChart(records, ranking, colors);
 }
 
@@ -2809,7 +2815,7 @@ function renderDashTop(ranking, colors, comparison) {
   }
 }
 
-function renderDashDetail(filtered) {
+function renderDashDetail(filtered, records) {
   const open = Boolean(dashDetail);
   dashDetailEl.hidden = !open;
   dashDetailBackdrop.hidden = !open;
@@ -2842,7 +2848,68 @@ function renderDashDetail(filtered) {
   dashDetailSummary.hidden = rows.length === 0;
   dashDetailTools.hidden = rows.length === 0;
   dashDetailEmpty.hidden = rows.length > 0;
+  renderDashDetailWeeks(records);
   renderDashDetailDays();
+}
+
+// Fin de la ventana semanal: hoy, o el último día del periodo si ya pasó
+// (al revisar noviembre se ven las 8 semanas que terminan en noviembre).
+function dashWeeksEnd() {
+  const hoy = new Date();
+  if (!dashFilters.dateTo) return hoy;
+  const fin = parseDateInput(dashFilters.dateTo);
+  return fin < hoy ? fin : hoy;
+}
+
+const dashShortDate = (d) =>
+  d.toLocaleDateString("es-MX", { day: "numeric", month: "short" }).replace(".", "");
+
+// Montos compactos para la etiqueta de cada barra: $850 · $1.2k · $12k.
+function compactMoney(n) {
+  if (n < 1000) return "$" + Math.round(n);
+  const k = n / 1000;
+  return "$" + (k < 10 ? k.toFixed(1).replace(/\.0$/, "") : Math.round(k)) + "k";
+}
+
+// «Gasto por semana»: 8 barras de lunes a domingo con todos los vales activos
+// del solicitante (sin el filtro de periodo). Las semanas que caen en el
+// periodo elegido van en color; la semana en curso, rayada, porque aún no
+// termina. Debajo, una lectura corta: promedio reciente vs anterior y aviso
+// de pico si una sola semana concentra la mitad del gasto.
+function renderDashDetailWeeks(records) {
+  const weeks = weeklySpend(records, dashDetail, dashWeeksEnd());
+  const max = Math.max(...weeks.map((w) => w.total));
+  dashDetailWeeks.hidden = false;
+  if (max <= 0) {
+    dashDetailWeeksBars.innerHTML = "";
+    dashDetailWeeksRead.textContent = "Sin vales en estas 8 semanas.";
+    return;
+  }
+  const { dateFrom, dateTo } = dashFilters;
+  dashDetailWeeksBars.innerHTML = weeks.map((w) => {
+    const enPeriodo = (!dateTo || isoDay(w.start) <= dateTo) && (!dateFrom || isoDay(w.end) >= dateFrom);
+    const pct = w.total > 0 ? Math.max(4, Math.round((w.total / max) * 100)) : 0;
+    const etiqueta = `Semana del ${dashShortDate(w.start)} al ${dashShortDate(w.end)}` +
+      `${w.enCurso ? " (en curso)" : ""}: ${money(w.total)}, ${w.count} ${w.count === 1 ? "vale" : "vales"}`;
+    return `<li class="sem${enPeriodo ? " sem--periodo" : ""}${w.enCurso ? " sem--curso" : ""}" aria-label="${escapeHtml(etiqueta)}" title="${escapeHtml(etiqueta)}">` +
+      `<span class="sem-monto" aria-hidden="true">${w.total > 0 ? compactMoney(w.total) : ""}</span>` +
+      `<span class="sem-barra" aria-hidden="true"><span style="height:${pct}%"></span></span>` +
+      `<span class="sem-fecha" aria-hidden="true">${w.enCurso ? "esta" : escapeHtml(dashShortDate(w.start))}</span>` +
+      `</li>`;
+  }).join("");
+  const r = weeklyReading(weeks);
+  const partes = [];
+  if (r.recientes && r.previas) {
+    const flecha = r.cambio == null ? "" : r.cambio >= 0 ? "↑" : "↓";
+    const cambio = r.cambio == null ? (r.promReciente > 0 ? " (antes no cargaba)" : "")
+      : ` (${flecha}\u00a0${Math.abs(Math.round(r.cambio * 100))}%)`;
+    partes.push(`Promedio por semana: ${money(Math.round(r.promReciente))} en las últimas ${r.recientes}` +
+      ` vs ${money(Math.round(r.promPrevio))} en las ${r.previas} anteriores${cambio}.`);
+  }
+  if (r.pico) {
+    partes.push(`La semana del ${dashShortDate(r.pico.start)} concentra el ${Math.round(r.pico.share * 100)}% del gasto: parece un pico.`);
+  }
+  dashDetailWeeksRead.textContent = partes.join(" ");
 }
 
 // Clave local del día de un vale ("YYYY-MM-DD"); sin fecha → "sin-fecha".
@@ -3156,7 +3223,7 @@ function renderAdmin() {
     const tr = document.createElement("tr");
     tr.className = anulado ? "row-anulada" : "row-" + catSlug(v.categoria);
     tr.innerHTML = `
-      <td>${escapeHtml(v.nombre)}${folioHtml(v)}</td>
+      <td>${escapeHtml(v.nombre)}${vehiculoHtml(v)}${folioHtml(v)}</td>
       <td class="col-categoria"><span class="badge badge--${catSlug(v.categoria)}">${escapeHtml(
       v.categoria
     )}</span></td>
@@ -3192,6 +3259,7 @@ function valesParaExcel() {
     fecha: valeDate(v),
     registradoPor: v.registradoPor || "",
     folio: v.folio || null,
+    vehiculo: typeof v.vehiculo === "string" ? v.vehiculo : "",
     anulado: !!v.anulado,
     notas: v.notas || "",
   }));

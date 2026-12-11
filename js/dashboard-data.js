@@ -399,3 +399,60 @@ export function operationPulse(records, dims, key, today = new Date()) {
     pocosDias: Boolean(cutoff && cutoff < R.pocosDias),
   };
 }
+
+// ---------------------------------------------------------------------------
+//  Gasto por semana de un solicitante (detalle del Dashboard)
+// ---------------------------------------------------------------------------
+// Semanas de lunes a domingo, en hora local. La última es la que contiene
+// `end`; si además contiene `today`, va marcada como «en curso» (incompleta).
+// Ignora el periodo y los filtros a propósito: responde «¿el aumento fue un
+// pico o es un nivel nuevo?», y eso sólo se ve con las semanas de antes.
+export const WEEK_RULES = Object.freeze({ semanas: 8, recientes: 3, picoPct: 0.5 });
+
+export function weekStart(d) {
+  const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  return new Date(x.getFullYear(), x.getMonth(), x.getDate() - ((x.getDay() + 6) % 7));
+}
+
+const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+
+export function weeklySpend(records, name, end, today = new Date(), n = WEEK_RULES.semanas) {
+  const last = weekStart(end);
+  const weeks = [];
+  for (let i = n - 1; i >= 0; i--) {
+    const start = addDays(last, -7 * i);
+    weeks.push({ start, end: addDays(start, 6), total: 0, count: 0, enCurso: false });
+  }
+  const hoy = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  for (const w of weeks) w.enCurso = hoy >= w.start && hoy <= w.end;
+  const index = new Map(weeks.map((w, i) => [isoDay(w.start), i]));
+  for (const r of activeOnly(records)) {
+    if (nameOf(r) !== name || !r.date) continue;
+    const i = index.get(isoDay(weekStart(r.date)));
+    if (i == null) continue;
+    weeks[i].total += amountOf(r);
+    weeks[i].count += 1;
+  }
+  return weeks;
+}
+
+// Lectura de las semanas COMPLETAS (la «en curso» no cuenta: aún le faltan
+// días). Compara el promedio de las `recientes` más nuevas con el de las
+// anteriores, y avisa si una sola semana concentra la mitad o más del gasto.
+export function weeklyReading(weeks, rules = WEEK_RULES) {
+  const completas = weeks.filter((w) => !w.enCurso);
+  const recientes = completas.slice(-rules.recientes);
+  const previas = completas.slice(0, -rules.recientes);
+  const avg = (ws) => (ws.length ? ws.reduce((s, w) => s + w.total, 0) / ws.length : 0);
+  const total = completas.reduce((s, w) => s + w.total, 0);
+  const max = completas.reduce((m, w) => (w.total > m.total ? w : m), { total: 0 });
+  return {
+    recientes: recientes.length,
+    previas: previas.length,
+    promReciente: avg(recientes),
+    promPrevio: avg(previas),
+    cambio: previas.length && avg(previas) > 0 ? avg(recientes) / avg(previas) - 1 : null,
+    pico: total > 0 && completas.length > 1 && max.total / total >= rules.picoPct
+      ? { start: max.start, share: max.total / total } : null,
+  };
+}

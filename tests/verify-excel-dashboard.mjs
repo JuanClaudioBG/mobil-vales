@@ -57,7 +57,7 @@ const vale = (o) => ({
 });
 const VALES = [
   // Septiembre 2026 (mes en curso)
-  vale({ nombre: "Ana", monto: 1000, folio: "10001" }),
+  vale({ nombre: "Ana", monto: 1000, folio: "10001", vehiculo: "Ram" }),
   vale({ nombre: "Beto", monto: 300, anulado: true }),
   vale({ nombre: "Beto", monto: 200, categoria: "Socio" }),
   // Agosto 2026
@@ -347,13 +347,16 @@ const det = filasDetalle(VALES);
 eq("una fila por vale persistido", det.length, VALES.length);
 eq("filas escritas en la hoja", DET.rowCount - 1, VALES.length);
 eq("columnas", [...DET.getRow(1).celdas.values()].map((c) => c.value),
-   ["Nombre", "Categoría", "Monto", "Fecha del vale", "Registrado por", "Folio", "Estado", "Notas"]);
+   ["Nombre", "Categoría", "Monto", "Fecha del vale", "Registrado por", "Folio", "Vehículo", "Estado", "Notas"]);
+ok("el vehículo llega a su columna (vacío si el vale no lo trae)",
+   det[0].vehiculo === "Ram" && det.slice(1).every((f) => f.vehiculo === "") &&
+   DET.celda(2, 7) === "Ram" && DET.celda(3, 7) === "");
 ok("incluye activos y anulados",
    det.filter((f) => f.estado === "ANULADO").length === VALES.filter((v) => v.anulado).length &&
    det.filter((f) => f.estado === "ACTIVO").length === activosRef.length);
 ok("cabecera inmovilizada", JSON.stringify(DET.views) === JSON.stringify([{ state: "frozen", ySplit: 1 }]));
 ok("autofiltro sobre todo el rango",
-   DET.autoFilter && DET.autoFilter.to.row === VALES.length + 1 && DET.autoFilter.to.column === 8);
+   DET.autoFilter && DET.autoFilter.to.row === VALES.length + 1 && DET.autoFilter.to.column === 9);
 eq("importe del Dashboard == suma de los ACTIVO del Detalle",
    M.importeTotal, det.filter((f) => f.estado === "ACTIVO").reduce((a, f) => a + f.monto, 0));
 ok("los vales sin fecha siguen presentes", det.some((f) => f.fecha === null));

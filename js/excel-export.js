@@ -16,7 +16,7 @@
 //
 //  Forma de cada vale normalizado:
 //    { nombre, categoria, monto, fecha: Date|null, registradoPor,
-//      folio: string|null, anulado: boolean, notas }
+//      folio: string|null, vehiculo: string, anulado: boolean, notas }
 //  A propósito NO incluye qrCode ni batchId: el QR es una credencial
 //  operativa del vale y no tiene ningún uso analítico aquí.
 // ============================================================================
@@ -255,6 +255,7 @@ const COLS_DETALLE = [
   { titulo: "Fecha del vale", align: "center", fecha: true },
   { titulo: "Registrado por", align: "left" },
   { titulo: "Folio", align: "center" },
+  { titulo: "Vehículo", align: "left" },
   { titulo: "Estado", align: "center" },
   { titulo: "Notas", align: "left", ancho: 38 },
 ];
@@ -270,6 +271,7 @@ export function filasDetalle(vales) {
     fecha: v.fecha instanceof Date && !isNaN(v.fecha) ? v.fecha : null,
     registradoPor: texto(v.registradoPor),
     folio: texto(v.folio),
+    vehiculo: texto(v.vehiculo),
     estado: v.anulado ? "ANULADO" : "ACTIVO",
     notas: texto(v.notas),
   }));
@@ -793,6 +795,7 @@ function hojaDetalle(wb, vales) {
       f.fecha || SIN_FECHA,
       f.registradoPor,
       f.folio,
+      f.vehiculo,
       f.estado,
       f.notas,
     ]);

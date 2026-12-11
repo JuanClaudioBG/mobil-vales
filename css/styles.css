@@ -1405,6 +1405,90 @@ html.dash-detail-open body {
   font-size: 0.78rem;
   color: var(--muted);
 }
+/* Gasto por semana (detalle): barras HTML, sin Chart.js. */
+.dash-weeks {
+  margin-bottom: 0.9rem;
+  padding: 0.7rem 0.8rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.dash-weeks[hidden] {
+  display: none;
+}
+.dash-weeks-title {
+  margin: 0 0 0.5rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.dash-weeks-title .muted {
+  font-weight: 400;
+}
+.dash-weeks-bars {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 0.3rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sem {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  min-width: 0;
+  text-align: center;
+}
+.sem-monto {
+  min-height: 1rem;
+  font-size: 0.68rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.sem-barra {
+  display: flex;
+  align-items: flex-end;
+  height: 72px;
+  border-bottom: 1px solid var(--border);
+}
+.sem-barra > span {
+  display: block;
+  width: 100%;
+  border-radius: 4px 4px 0 0;
+  background: #56606f;
+}
+.sem--periodo .sem-barra > span {
+  background: var(--empleado);
+}
+.sem--periodo .sem-monto {
+  color: var(--text);
+}
+.sem--curso .sem-barra > span {
+  background-image: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.28) 0 4px, transparent 4px 8px);
+}
+.sem-fecha {
+  margin-top: 0.2rem;
+  font-size: 0.66rem;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: clip;
+}
+@media (max-width: 400px) {
+  .dash-weeks { padding-inline: 0.6rem; }
+  .dash-weeks-bars { gap: 0.2rem; }
+  .sem-fecha { font-size: 0.6rem; letter-spacing: -0.02em; }
+}
+.dash-weeks-read {
+  margin: 0.55rem 0 0;
+  font-size: 0.8rem;
+  line-height: 1.35;
+  color: var(--text);
+}
+.dash-weeks-read:empty {
+  display: none;
+}
 .dash-detail-tools[hidden],
 .dash-days[hidden] {
   display: none;
