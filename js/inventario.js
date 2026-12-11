@@ -63,6 +63,15 @@ let deps = {};
 // limit(), en reservarFolios().
 let stock = new Map();
 let inventarioTotal = 0;
+
+// Tiempo máximo de las lecturas CHICAS del registro (los COUNT y la ventana de
+// folios a reservar, unas decenas de KB como mucho). En datos móviles el
+// primer intento a veces se queda colgado y el segundo entra sin problema:
+// con el tope general de 30 s el botón se quedaba ~35 s en «Consultando
+// inventario…» antes de reintentar. Con 10 s el peor caso baja a ~22 s
+// (10 + pausa + 10) y lo normal no cambia. La tabla completa de Admin, que sí
+// pesa, sigue con el tope general.
+const LECTURA_REGISTRO_MS = 10_000;
 let stockPromise = null;
 
 // ¿Existe ALGÚN vale en el inventario? Distingue "nunca se ha importado nada"
@@ -198,7 +207,8 @@ async function cargarStock() {
             )
           )
         ),
-      ])
+      ]),
+      { ms: LECTURA_REGISTRO_MS }
     );
     const [totalSnap, ...porMonto] = snaps;
     inventarioTotal = totalSnap.data().count;
@@ -342,8 +352,14 @@ export async function reservarFolios(items) {
   const colas = new Map();
   const faltantes = {};
   try {
-    for (const [monto, cantidad] of pedidos) {
-      const libres = await candidatos(monto, cantidad);
+    // Todas las denominaciones A LA VEZ: antes se pedían una tras otra y cada
+    // una sumaba un viaje completo al servidor (con $500 + $1,000 + $200 eran
+    // tres esperas seguidas). Si cualquiera falla, Promise.all rechaza y el
+    // registro se bloquea igual que antes.
+    const ventanas = await Promise.all(
+      [...pedidos].map(async ([monto, cantidad]) => [monto, cantidad, await candidatos(monto, cantidad)])
+    );
+    for (const [monto, cantidad, libres] of ventanas) {
       if (libres.length < cantidad) faltantes[monto] = cantidad - libres.length;
       colas.set(monto, libres);
     }
@@ -398,7 +414,8 @@ async function ventanaDisponibles(monto, tope) {
         where("monto", "==", Number(monto)),
         limit(tope)
       )
-    )
+    ),
+    { ms: LECTURA_REGISTRO_MS }
   );
   return snap.docs
     .map((d) => ({ folio: d.id, ...d.data() }))
