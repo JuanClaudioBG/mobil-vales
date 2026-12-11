@@ -1122,12 +1122,168 @@ tr.row-socio td {
   min-height: 44px;
   min-width: 44px;
 }
-.dash-detail-format {
-  margin: 0.15rem 0 0;
+/* --- Pulso de operación -------------------------------------------- */
+.dash-pulso {
+  margin-bottom: 1rem;
+}
+.dash-pulso h2 {
+  margin-bottom: 0.2rem;
+}
+.dash-pulso-sub {
+  margin: 0 0 0.9rem;
+  font-size: 0.82rem;
+}
+.dash-pulso--off .dash-pulso-sub {
+  margin-bottom: 0.4rem;
+}
+.dash-pulso--off .dash-pulso-como {
+  display: none;
+}
+.pulso-aviso {
+  margin: 0 0 0.8rem;
+  padding: 0.5rem 0.7rem;
+  border-left: 3px solid #f5b041;
+  border-radius: 6px;
+  background: rgba(245, 176, 65, 0.08);
+  font-size: 0.82rem;
+}
+.pulso-kpis {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.6rem;
+  margin-bottom: 1rem;
+}
+.pulso-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.pulso-kpi strong {
+  font-size: 1.35rem;
+  line-height: 1.2;
+}
+.pulso-kpi .muted {
+  font-size: 0.76rem;
+  font-variant-numeric: tabular-nums;
+}
+.pulso-pct {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* Gasto: subir mucho es la señal a revisar (ámbar); bajar o subir poco, neutro. */
+.pulso-pct--alto {
+  color: #f5b041;
+}
+.pulso-pct--sube,
+.pulso-pct--baja,
+.pulso-pct--na {
+  color: var(--text);
+}
+.pulso-cols {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+.pulso-col h3 {
+  margin: 0 0 0.4rem;
+  font-size: 0.9rem;
+}
+.pulso-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+.pulso-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "name pct"
+    "det pct";
+  align-items: center;
+  column-gap: 0.6rem;
+  width: 100%;
+  min-height: 48px;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--border);
+  border-left: 3px solid #f5b041;
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.pulso-row:hover {
+  filter: none;
+  border-color: #46505f;
+  border-left-color: #f5b041;
+}
+.pulso-name {
+  grid-area: name;
+  font-weight: 600;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+.pulso-det {
+  grid-area: det;
+  font-weight: 400;
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+.pulso-row .pulso-pct {
+  grid-area: pct;
+}
+.pulso-mas {
+  font-size: 0.78rem;
+  padding-left: 0.2rem;
+}
+.pulso-ok {
+  margin: 0;
+  padding: 0.6rem 0.7rem;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+.dash-pulso-como {
+  margin-top: 0.9rem;
   font-size: 0.8rem;
+  color: var(--muted);
+}
+.dash-pulso-como summary {
+  cursor: pointer;
+  padding: 0.7rem 0;
+  color: var(--text);
+}
+.dash-pulso-como ul {
+  margin: 0.2rem 0 0;
+  padding-left: 1.1rem;
+  line-height: 1.45;
+}
+@media (max-width: 700px) {
+  .pulso-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 599.98px) {
+  .pulso-kpis {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .pulso-kpi:last-child {
+    grid-column: 1 / -1;
+  }
 }
 
-/* Top + detalle: 60/40 sólo con un solicitante abierto; si no, el Top ocupa todo. */
+/* Top a todo el ancho; el detalle del solicitante se abre por encima (panel). */
 .dash-split {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -1138,27 +1294,57 @@ tr.row-socio td {
   min-width: 0;
   margin: 0;
 }
-.dash-split--detail {
-  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+/* --- Detalle de un solicitante -------------------------------------
+   Escritorio: panel lateral derecho de altura completa sobre un velo.
+   Móvil (<600px): ocupa toda la pantalla. La barra con el nombre y la ×
+   queda fija; sólo se desplaza el contenido. El Dashboard de fondo no se
+   mueve (html.dash-detail-open bloquea su scroll). */
+html.dash-detail-open,
+html.dash-detail-open body {
+  overflow: hidden;
+}
+.dash-detail-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(0, 0, 0, 0.55);
 }
 .dash-detail {
-  border-top: 2px solid var(--accent);
-}
-.dash-detail-head {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 91;
   display: flex;
-  align-items: flex-start;
+  flex-direction: column;
+  width: min(440px, 100vw);
+  height: 100vh;
+  height: 100dvh;
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+  box-shadow: -12px 0 32px rgba(0, 0, 0, 0.45);
+}
+.dash-detail[hidden],
+.dash-detail-backdrop[hidden] {
+  display: none;
+}
+.dash-detail-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 0.6rem;
-  margin-bottom: 0.6rem;
+  padding: 0.75rem 0.75rem 0.75rem 1.2rem;
+  padding-top: max(0.75rem, env(safe-area-inset-top));
+  border-top: 3px solid var(--accent);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
 }
-.dash-detail-head h2 {
-  margin: 0.1rem 0 0.2rem;
-  overflow-wrap: anywhere;
-}
-.dash-crumb,
-#dash-detail-summary {
+.dash-detail-bar h2 {
   margin: 0;
-  font-size: 0.8rem;
+  font-size: 1.2rem;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
 }
 .dash-close {
   flex: 0 0 auto;
@@ -1169,30 +1355,176 @@ tr.row-socio td {
   border-radius: 10px;
   background: var(--surface-2);
   color: var(--text);
+  font-size: 1.05rem;
   cursor: pointer;
 }
 .dash-close:hover {
   filter: none;
   border-color: var(--accent);
 }
-.dash-detail-table {
-  width: 100%;
-  font-size: 0.85rem;
+.dash-detail-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 0.9rem 1.2rem;
+  padding-bottom: max(1.2rem, env(safe-area-inset-bottom));
 }
-.dash-detail-table .num {
-  text-align: right;
+.dash-detail-meta {
+  margin: 0 0 0.8rem;
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+.dash-detail-stats {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: 0.6rem;
+  margin-bottom: 0.9rem;
+}
+.dash-detail-stats[hidden] {
+  display: none;
+}
+.dash-detail-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+  min-width: 0;
+}
+.dash-detail-stat strong {
+  font-size: 1.45rem;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.dash-detail-stat span {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.dash-detail-tools[hidden],
+.dash-days[hidden] {
+  display: none;
+}
+.dash-detail-search input {
+  min-height: 44px;
+}
+.dash-detail-q-status {
+  min-height: 1.1rem;
+  margin: 0.3rem 0 0.5rem;
+  font-size: 0.78rem;
+}
+.dash-days {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+.dash-day {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.dash-day--open {
+  border-color: #46505f;
+}
+.dash-day-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "chev date sub"
+    "chev count sub";
+  align-items: center;
+  column-gap: 0.6rem;
+  width: 100%;
+  min-height: 52px;
+  padding: 0.5rem 0.75rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.dash-day-head:hover {
+  filter: none;
+  background: rgba(255, 255, 255, 0.04);
+}
+.dash-day-head[aria-disabled="true"] {
+  cursor: default;
+}
+.dash-day-chev {
+  grid-area: chev;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-right: 2px solid var(--muted);
+  border-bottom: 2px solid var(--muted);
+  transform: rotate(-45deg);
+  transition: transform 0.15s ease;
+}
+.dash-day--open .dash-day-chev {
+  transform: rotate(45deg);
+}
+.dash-day-date {
+  grid-area: date;
+  font-weight: 600;
+  font-size: 0.92rem;
+}
+.dash-day-date::first-letter {
+  text-transform: uppercase;
+}
+.dash-day-count {
+  grid-area: count;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.dash-day-sub {
+  grid-area: sub;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.dash-detail-table td {
-  white-space: nowrap;
+.dash-day-list {
+  list-style: none;
+  margin: 0;
+  padding: 0 0.75rem 0.3rem 1.85rem;
+  border-top: 1px solid var(--border);
 }
-.dash-detail-table th,
-.dash-detail-table td {
-  padding: 0.55rem 0.45rem;
+.dash-day-vale {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.5rem 0;
+  font-size: 0.88rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+.dash-day-vale:last-child {
+  border-bottom: 0;
+}
+.dash-day-monto {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .dash-code {
   font-variant-numeric: tabular-nums;
+}
+@media (max-width: 599.98px) {
+  .dash-detail {
+    width: 100vw;
+    border-left: 0;
+    box-shadow: none;
+  }
+  .dash-detail-bar {
+    padding-left: 1rem;
+  }
+  .dash-detail-scroll {
+    padding: 0.85rem 1rem;
+    padding-bottom: max(1.2rem, env(safe-area-inset-bottom));
+  }
 }
 .dash-canvas {
   position: relative;
@@ -1232,12 +1564,6 @@ tr.row-socio td {
 @media (max-width: 900px) {
   .dash-canvas {
     height: 360px;
-  }
-  .dash-split--detail {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .dash-detail {
-    scroll-margin-top: 0.75rem;
   }
 }
 @media (max-width: 560px) {

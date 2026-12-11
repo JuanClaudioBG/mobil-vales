@@ -215,6 +215,24 @@
           </div>
         </div>
 
+        <!-- Pulso de operación: señales de alerta del mes elegido contra los
+             mismos días de meses anteriores (sólo con los vales que ya hay). -->
+        <section id="dash-pulso" class="card dash-pulso" aria-labelledby="dash-pulso-title">
+          <h2 id="dash-pulso-title">Pulso de operación</h2>
+          <p id="dash-pulso-sub" class="muted dash-pulso-sub"></p>
+          <div id="dash-pulso-body"></div>
+          <details class="dash-pulso-como">
+            <summary>¿Cómo se calcula?</summary>
+            <ul>
+              <li>Con el mes en curso se compara contra los <strong>mismos días</strong> de cada mes anterior (al día 10, contra el 1–10). Un mes ya cerrado se compara completo.</li>
+              <li>El promedio usa hasta los 3 meses anteriores que tengan vales.</li>
+              <li><strong>Gastan más que su promedio:</strong> al menos 30&nbsp;% y $500 más que su propio promedio, o $1,000 o más sin haber gastado en los meses anteriores.</li>
+              <li><strong>Cargan más seguido:</strong> cuenta los días con vales; se marca a quien carga al menos 1.5 veces más seguido que antes, con 3 días de carga o más.</li>
+              <li>Respeta los filtros de Persona y Tipo. Los vales anulados no cuentan como gasto.</li>
+            </ul>
+          </details>
+        </section>
+
         <div id="dash-split" class="dash-split">
           <section class="card dash-top" aria-labelledby="dash-top-title">
             <div class="dash-top-head">
@@ -224,25 +242,32 @@
             <div id="dash-top" class="leaderboard"></div>
             <p id="dash-top-empty" class="empty" hidden>Sin resultados con estos filtros</p>
           </section>
-          <aside id="dash-detail" class="card dash-detail" aria-labelledby="dash-detail-title" hidden>
-            <div class="dash-detail-head">
-              <div>
-                <p class="dash-crumb muted">Dashboard › <span id="dash-crumb-name"></span></p>
-                <h2 id="dash-detail-title">Detalle: <span id="dash-detail-name"></span></h2>
-                <p id="dash-detail-summary" class="muted"></p>
-                <p id="dash-detail-format" class="muted dash-detail-format" hidden></p>
-              </div>
+          <!-- Detalle de un solicitante: panel lateral (escritorio) o de altura
+               completa (móvil) por encima del Dashboard, que no se mueve. -->
+          <div id="dash-detail-backdrop" class="dash-detail-backdrop" hidden></div>
+          <aside id="dash-detail" class="dash-detail" role="dialog" aria-modal="true"
+                 aria-labelledby="dash-detail-name" hidden>
+            <div class="dash-detail-bar">
+              <h2 id="dash-detail-name"></h2>
               <button type="button" id="dash-detail-close" class="dash-close" aria-label="Cerrar detalle">✕</button>
             </div>
-            <div class="table-wrap">
-              <table class="dash-detail-table">
-                <thead>
-                  <tr><th>Fecha</th><th>Folio</th><th class="num">Monto</th></tr>
-                </thead>
-                <tbody id="dash-detail-body"></tbody>
-              </table>
+            <div id="dash-detail-scroll" class="dash-detail-scroll">
+              <p id="dash-detail-meta" class="muted dash-detail-meta"></p>
+              <div id="dash-detail-summary" class="dash-detail-stats">
+                <div class="dash-detail-stat"><strong id="dash-detail-total">$0</strong><span>Total</span></div>
+                <div class="dash-detail-stat"><strong id="dash-detail-count">0</strong><span id="dash-detail-count-label">vales activos</span></div>
+              </div>
+              <div id="dash-detail-tools" class="dash-detail-tools">
+                <label class="dash-detail-search">
+                  <span class="sr-only">Buscar folio</span>
+                  <input type="search" id="dash-detail-q" inputmode="numeric" autocomplete="off"
+                         placeholder="Buscar folio" aria-describedby="dash-detail-q-status">
+                </label>
+                <p id="dash-detail-q-status" class="muted dash-detail-q-status" aria-live="polite"></p>
+              </div>
+              <div id="dash-detail-days" class="dash-days"></div>
+              <p id="dash-detail-empty" class="empty" hidden>Sin resultados con estos filtros</p>
             </div>
-            <p id="dash-detail-empty" class="empty" hidden>Sin resultados con estos filtros</p>
           </aside>
         </div>
 

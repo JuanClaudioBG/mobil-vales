@@ -52,6 +52,9 @@ import {
   filterScopeLabel,
   topHiddenSummary,
   compareWithPrevious,
+  stretchCutoff,
+  comparableRange,
+  operationPulse,
 } from "./dashboard-data.js";
 import {
   initInventario,
@@ -212,21 +215,30 @@ const dashScope = $("#dash-scope");
 const dashCount = $("#dash-count");
 const dashTotal = $("#dash-total");
 const dashTrend = $("#dash-trend");
+const dashPulso = $("#dash-pulso");
+const dashPulsoSub = $("#dash-pulso-sub");
+const dashPulsoBody = $("#dash-pulso-body");
 const dashEmp = $("#dash-emp");
 const dashFam = $("#dash-fam");
 const dashSoc = $("#dash-soc");
 const dashSocCard = $("#dash-soc-card");
-const dashSplit = $("#dash-split");
 const dashTop = $("#dash-top");
 const dashTopEmpty = $("#dash-top-empty");
 const dashVerTodos = $("#dash-vertodos");
 const dashDetailEl = $("#dash-detail");
+const dashDetailBackdrop = $("#dash-detail-backdrop");
 const dashDetailClose = $("#dash-detail-close");
-const dashCrumbName = $("#dash-crumb-name");
 const dashDetailName = $("#dash-detail-name");
+const dashDetailScroll = $("#dash-detail-scroll");
+const dashDetailMeta = $("#dash-detail-meta");
 const dashDetailSummary = $("#dash-detail-summary");
-const dashDetailFormat = $("#dash-detail-format");
-const dashDetailBody = $("#dash-detail-body");
+const dashDetailTotal = $("#dash-detail-total");
+const dashDetailCount = $("#dash-detail-count");
+const dashDetailCountLabel = $("#dash-detail-count-label");
+const dashDetailTools = $("#dash-detail-tools");
+const dashDetailQ = $("#dash-detail-q");
+const dashDetailQStatus = $("#dash-detail-q-status");
+const dashDetailDays = $("#dash-detail-days");
 const dashDetailEmpty = $("#dash-detail-empty");
 const dashChartCanvas = $("#dash-chart");
 const dashChartWrap = $("#dash-chart-wrap");
@@ -2431,27 +2443,73 @@ dashVerTodos.addEventListener("click", () => {
   dashExpanded = !dashExpanded;
   renderDashboard();
 });
-dashDetailClose.addEventListener("click", () => {
-  // Sólo cierra el detalle: los filtros se mantienen.
-  const name = dashDetail;
-  dashDetail = null;
-  renderDashboard();
-  dashTop.querySelector(`[data-name="${CSS.escape(name || "")}"]`)?.focus();
-});
 dashTop.addEventListener("click", (e) => {
   const row = e.target.closest(".lb-row[data-name]");
   if (!row) return;
-  openDashDetail(dashDetail === row.dataset.name ? null : row.dataset.name);
+  if (dashDetail === row.dataset.name) closeDashDetail();
+  else openDashDetail(row.dataset.name);
 });
 
+// Detalle del solicitante: panel por encima del Dashboard. Abrirlo no mueve la
+// página; al cerrarlo se vuelve a la misma posición y al control de origen.
+// Los filtros (incluido el mes elegido en la gráfica) no se tocan.
+let dashDetailOpenDays = new Set(); // días desplegados ("YYYY-MM-DD" | "sin-fecha")
+let dashDetailRows = []; // vales activos del solicitante abierto (ya filtrados)
+let dashDetailReturn = null; // { y, focus } para volver al cerrar
+
 function openDashDetail(name) {
+  if (!name) return closeDashDetail();
+  if (!dashDetail) {
+    dashDetailReturn = { y: window.scrollY, focus: document.activeElement };
+  }
+  if (dashDetail !== name) {
+    dashDetailOpenDays = new Set();
+    dashDetailQ.value = "";
+    dashDetailScroll.scrollTop = 0;
+  }
   dashDetail = name;
   renderDashboard();
-  // En móvil el panel queda debajo del Top: se lleva a la vista.
-  if (name && window.matchMedia("(max-width: 900px)").matches) {
-    dashDetailEl.scrollIntoView({ behavior: "smooth", block: "start" });
-  }
+  dashDetailClose.focus({ preventScroll: true });
 }
+
+function closeDashDetail() {
+  if (!dashDetail) return;
+  const name = dashDetail;
+  const ret = dashDetailReturn;
+  dashDetail = null;
+  dashDetailReturn = null;
+  renderDashboard();
+  if (ret) window.scrollTo(0, ret.y);
+  // Foco de vuelta al control de origen. El Top y el desglose se vuelven a
+  // pintar: si el origen era una de sus filas, se busca la nueva por nombre.
+  // Desde la gráfica (sin foco propio) no se mueve el foco.
+  const origen = ret?.focus;
+  let target = null;
+  if (origen && origen !== document.body) {
+    if (origen.isConnected) target = origen;
+    else if (origen.dataset?.name) {
+      const sel = `[data-name="${CSS.escape(name)}"]`;
+      target = dashTop.querySelector(sel) || dashDesgloseList.querySelector(sel);
+    }
+  }
+  target?.focus?.({ preventScroll: true });
+  if (ret) window.scrollTo(0, ret.y);
+}
+
+dashDetailClose.addEventListener("click", closeDashDetail);
+dashDetailBackdrop.addEventListener("click", closeDashDetail);
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && dashDetail && !dashDetailEl.hidden) closeDashDetail();
+});
+dashDetailDays.addEventListener("click", (e) => {
+  const head = e.target.closest(".dash-day-head[data-day]");
+  if (!head || dashDetailQ.value.trim()) return; // con búsqueda, los días se muestran abiertos
+  const day = head.dataset.day;
+  if (dashDetailOpenDays.has(day)) dashDetailOpenDays.delete(day);
+  else dashDetailOpenDays.add(day);
+  renderDashDetailDays();
+});
+dashDetailQ.addEventListener("input", () => renderDashDetailDays());
 
 function fillDashSelect(select, values, current) {
   const first = select.options[0];
@@ -2516,6 +2574,7 @@ function renderDashboard() {
   dashCount.textContent = String(metrics.count);
   dashTotal.textContent = money(metrics.total);
   renderDashTrend(records, metrics.total, presetMonth);
+  renderDashPulso(records, presetMonth);
   const cat = (name) => metrics.byTipo.get(name) || { count: 0, total: 0 };
   dashEmp.textContent = `${cat("Empleado").count} · ${money(cat("Empleado").total)}`;
   dashFam.textContent = `${cat("Familia").count} · ${money(cat("Familia").total)}`;
@@ -2533,14 +2592,26 @@ function renderDashboard() {
   renderDashChart(records, ranking, colors);
 }
 
+// Mes anterior comparable: con el mes en curso sin terminar, sólo sus mismos
+// días (al día 10, el 1–10 del mes anterior); con un mes cerrado, completo.
+function dashPrevMonth(presetMonth) {
+  const prev = lastNMonths(presetMonth, 2)[0];
+  const cutoff = stretchCutoff(presetMonth, new Date());
+  return {
+    key: prev.key,
+    range: comparableRange(prev.key, cutoff),
+    label: cutoff ? `1–${cutoff} ${prev.label}` : prev.label,
+  };
+}
+
 // Comparación por solicitante vs el mes anterior con los mismos filtros
 // Persona/Tipo. Sólo con preset de mes (igual que renderDashTrend): con un
 // rango personalizado no hay "mes anterior" equivalente y devuelve null.
 function dashPrevComparison(records, ranking, presetMonth) {
   if (!presetMonth) return null;
-  const prev = lastNMonths(presetMonth, 2)[0];
+  const prev = dashPrevMonth(presetMonth);
   const prevRanking = aggregateTopRequesters(
-    filterDashboardVales(records, { ...dashFilters, ...monthRange(prev.key) })
+    filterDashboardVales(records, { ...dashFilters, ...prev.range })
   );
   return { label: prev.label, byName: compareWithPrevious(ranking, prevRanking) };
 }
@@ -2596,9 +2667,9 @@ function renderDashChips(presetMonth) {
 function renderDashTrend(records, total, presetMonth) {
   dashTrend.hidden = true;
   if (!presetMonth) return;
-  const prev = lastNMonths(presetMonth, 2)[0];
+  const prev = dashPrevMonth(presetMonth);
   const prevMetrics = calculateDashboardMetrics(
-    filterDashboardVales(records, { ...dashFilters, ...monthRange(prev.key) })
+    filterDashboardVales(records, { ...dashFilters, ...prev.range })
   );
   if (prevMetrics.count === 0) return;
   const anterior = prevMetrics.total;
@@ -2609,6 +2680,84 @@ function renderDashTrend(records, total, presetMonth) {
   dashTrend.textContent = `${flecha} ${Math.abs(cambio)}% vs ${prev.label}`;
   dashTrend.hidden = false;
 }
+
+// --- Pulso de operación --------------------------------------------------
+const mesCorto = (key) => {
+  const [y, m] = key.split("-").map(Number);
+  return new Date(y, m - 1, 1).toLocaleDateString("es-MX", { month: "short" });
+};
+const mesLargo = (key) => {
+  const [y, m] = key.split("-").map(Number);
+  return new Date(y, m - 1, 1).toLocaleDateString("es-MX", { month: "long" });
+};
+function pulsoPct(p) {
+  if (p === null) return '<span class="pulso-pct pulso-pct--na">—</span>';
+  const signo = p > 0 ? "↑" : p < 0 ? "↓" : "=";
+  const cls = p >= 30 ? "pulso-pct--alto" : p > 0 ? "pulso-pct--sube" : "pulso-pct--baja";
+  return `<span class="pulso-pct ${cls}">${signo} ${Math.abs(p)}%</span>`;
+}
+
+function renderDashPulso(records, presetMonth) {
+  if (!presetMonth) {
+    dashPulsoSub.textContent = "Elige un mes en «Mes» para ver el pulso: compara meses, no rangos personalizados.";
+    dashPulsoBody.innerHTML = "";
+    dashPulso.classList.add("dash-pulso--off");
+    return;
+  }
+  dashPulso.classList.remove("dash-pulso--off");
+  const p = operationPulse(records, { persona: dashFilters.persona, tipo: dashFilters.tipo }, presetMonth, new Date());
+  const tramo = (k) => (p.cutoff ? `1–${p.cutoff} ${mesCorto(k)}` : mesCorto(k));
+  dashPulsoSub.textContent = p.cutoff
+    ? `Del 1 al ${p.cutoff} de ${mesLargo(presetMonth)} contra los mismos días de los meses anteriores.`
+    : `${mesLargo(presetMonth).replace(/^./, (c) => c.toUpperCase())} completo contra los meses anteriores.`;
+  if (!p.refs.length) {
+    dashPulsoBody.innerHTML = '<p class="empty">Todavía no hay meses anteriores con vales para comparar.</p>';
+    return;
+  }
+  const ant = p.refs[0];
+  const promLabel = p.refs.length === 1 ? tramo(ant.key)
+    : `${mesCorto(p.refs.at(-1).key)}–${mesCorto(ant.key)}`;
+  const g = p.gasto;
+  const a = p.anulaciones;
+  const fila = (name, detalle, marca) =>
+    `<li><button type="button" class="pulso-row" data-name="${escapeHtml(name)}">` +
+    `<span class="pulso-name">${escapeHtml(name)}</span>` +
+    `<span class="pulso-det">${detalle}</span>${marca}</button></li>`;
+  const lista = (items, vacio) => items.length
+    ? `<ul class="pulso-list">${items.join("")}</ul>`
+    : `<p class="pulso-ok">${vacio}</p>`;
+  const MAX = 5;
+  const recorta = (arr) => arr.slice(0, MAX).concat(
+    arr.length > MAX ? [`<li class="pulso-mas muted">y ${arr.length - MAX} más</li>`] : []);
+  const gastoAlto = recorta(p.gastoAlto.map((x) => fila(
+    x.name,
+    x.nuevo ? `${money(x.total)} · sin gasto en ${promLabel}` : `${money(x.total)} · su promedio ${money(x.promedio)}`,
+    x.nuevo ? '<span class="pulso-pct pulso-pct--alto">nuevo</span>' : pulsoPct(x.pct)
+  )));
+  const masSeguido = recorta(p.masSeguido.map((x) => fila(
+    x.name,
+    `${x.cargas} días de carga · cada ${x.cada} días (antes cada ${x.cadaAntes})`,
+    `<span class="pulso-pct pulso-pct--alto">${x.veces}×</span>`
+  )));
+  dashPulsoBody.innerHTML =
+    (p.pocosDias ? '<p class="pulso-aviso">Van pocos días del mes: las señales pueden cambiar mucho.</p>' : "") +
+    '<div class="pulso-kpis">' +
+      `<div class="pulso-kpi"><span class="stat-label">Gasto vs ${escapeHtml(tramo(ant.key))}</span>` +
+        `<strong>${pulsoPct(g.vsAnterior)}</strong><span class="muted">${money(g.total)} vs ${money(g.anterior)}</span></div>` +
+      `<div class="pulso-kpi"><span class="stat-label">Gasto vs promedio ${escapeHtml(promLabel)}</span>` +
+        `<strong>${pulsoPct(g.vsPromedio)}</strong><span class="muted">${money(g.total)} vs ${money(g.promedio)}</span></div>` +
+      `<div class="pulso-kpi"><span class="stat-label">Anulaciones</span>` +
+        `<strong class="pulso-num">${a.actual}</strong><span class="muted">de ${a.vales} ${a.vales === 1 ? "vale" : "vales"} · ${a.anterior} en ${escapeHtml(tramo(ant.key))}</span></div>` +
+    "</div>" +
+    '<div class="pulso-cols">' +
+      `<div class="pulso-col"><h3>Gastan más que su promedio</h3>${lista(gastoAlto, "Nadie gasta bastante más que su promedio.")}</div>` +
+      `<div class="pulso-col"><h3>Cargan más seguido</h3>${lista(masSeguido, "Nadie carga bastante más seguido que antes.")}</div>` +
+    "</div>";
+}
+dashPulsoBody.addEventListener("click", (e) => {
+  const row = e.target.closest(".pulso-row[data-name]");
+  if (row) openDashDetail(row.dataset.name);
+});
 
 function renderDashTop(ranking, colors, comparison) {
   dashTopEmpty.hidden = ranking.length > 0;
@@ -2663,39 +2812,97 @@ function renderDashTop(ranking, colors, comparison) {
 function renderDashDetail(filtered) {
   const open = Boolean(dashDetail);
   dashDetailEl.hidden = !open;
-  dashSplit.classList.toggle("dash-split--detail", open);
-  if (!open) return;
+  dashDetailBackdrop.hidden = !open;
+  document.documentElement.classList.toggle("dash-detail-open", open);
+  if (!open) {
+    dashDetailRows = [];
+    return;
+  }
   const rows = requesterDetailRows(filtered, dashDetail);
-  dashCrumbName.textContent = dashDetail;
+  dashDetailRows = rows;
   dashDetailName.textContent = dashDetail;
   const total = rows.reduce((s, r) => s + (Number(r.monto) || 0), 0);
-  // El tipo es constante por solicitante: va en el resumen, no como columna.
+  // Periodo · categoría · formato: los mismos datos que daba el resumen.
   const tipos = [...new Set(rows.map((r) => r.categoria).filter(Boolean))].join(" / ");
-  dashDetailSummary.textContent = rows.length
-    ? [`${rows.length} ${rows.length === 1 ? "vale activo" : "vales activos"}`, money(total), tipos, periodLabel(dashFilters)]
-        .filter(Boolean).join(" · ")
-    : periodLabel(dashFilters);
   // Formato derivado (con folio = físico Combusa; sin folio = digital).
   const fisicos = rows.filter((r) => r.folio).length;
   const digitales = rows.length - fisicos;
-  dashDetailFormat.hidden = rows.length === 0;
-  dashDetailFormat.textContent = !digitales ? "Formato: Físico"
-    : !fisicos ? "Formato: Digital"
-    : `Formato: ${fisicos} ${fisicos === 1 ? "físico" : "físicos"} · ${digitales} ${digitales === 1 ? "digital" : "digitales"}`;
+  const formato = !rows.length ? ""
+    : !digitales ? "Físico"
+    : !fisicos ? "Digital"
+    : `${fisicos} ${fisicos === 1 ? "físico" : "físicos"} · ${digitales} ${digitales === 1 ? "digital" : "digitales"}`;
+  // Espacios duros dentro de cada dato: al envolver, «2 digitales» no se parte.
+  dashDetailMeta.textContent = [periodLabel(dashFilters), tipos, formato && `Formato: ${formato}`]
+    .filter(Boolean).join(" · ").replace(/(\d) /g, "$1\u00a0");
+  dashDetailTotal.textContent = money(total);
+  dashDetailCount.textContent = String(rows.length);
+  dashDetailCountLabel.textContent = rows.length === 1 ? "vale activo" : "vales activos";
+  dashDetailSummary.setAttribute("aria-label",
+    `${rows.length} ${rows.length === 1 ? "vale activo" : "vales activos"} · ${money(total)}`);
+  dashDetailSummary.hidden = rows.length === 0;
+  dashDetailTools.hidden = rows.length === 0;
   dashDetailEmpty.hidden = rows.length > 0;
-  dashDetailBody.closest("table").hidden = rows.length === 0;
-  // Área y Unidad no se guardan en los vales: la tabla muestra sólo campos reales.
-  dashDetailBody.innerHTML = rows
-    .map((r) => {
-      const fecha = r.date
-        ? r.date.toLocaleDateString("es-MX", { day: "2-digit", month: "short", year: "numeric" })
-        : "—";
-      return (
-        `<tr><td>${escapeHtml(fecha)}</td><td class="dash-code">${r.folio ? escapeHtml(r.folio) : "—"}</td>` +
-        `<td class="num">${money(r.monto)}</td></tr>`
-      );
-    })
-    .join("");
+  renderDashDetailDays();
+}
+
+// Clave local del día de un vale ("YYYY-MM-DD"); sin fecha → "sin-fecha".
+function dashDayKey(d) {
+  if (!d) return "sin-fecha";
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+// Días del detalle (más reciente primero, «Sin fecha» al final). Cada día va
+// contraído con su cantidad y subtotal; al buscar un folio se muestran sólo
+// los días con coincidencias, abiertos, para que se vea la fecha del vale.
+function renderDashDetailDays() {
+  const rows = dashDetailRows;
+  const qDigits = dashDetailQ.value.replace(/\D/g, "");
+  const buscando = dashDetailQ.value.trim() !== "";
+  const groups = new Map();
+  for (const r of rows) {
+    const key = dashDayKey(r.date);
+    if (!groups.has(key)) groups.set(key, { key, date: r.date, rows: [], subtotal: 0 });
+    const g = groups.get(key);
+    g.rows.push(r);
+    g.subtotal += Number(r.monto) || 0;
+  }
+  // requesterDetailRows ya ordena por fecha descendente (sin fecha al final).
+  let matches = 0;
+  const html = [];
+  for (const g of groups.values()) {
+    const visibles = buscando
+      ? g.rows.filter((r) => qDigits && r.folio && r.folio.replace(/\D/g, "").includes(qDigits))
+      : g.rows;
+    if (buscando && !visibles.length) continue;
+    matches += buscando ? visibles.length : 0;
+    const open = buscando || dashDetailOpenDays.has(g.key);
+    const fecha = g.date
+      ? g.date.toLocaleDateString("es-MX", { weekday: "short", day: "numeric", month: "short", year: "numeric" })
+      : "Sin fecha";
+    const n = g.rows.length;
+    const panelId = `dash-day-${g.key}`;
+    html.push(
+      `<section class="dash-day${open ? " dash-day--open" : ""}">` +
+      `<button type="button" class="dash-day-head" data-day="${g.key}" aria-expanded="${open}" aria-controls="${panelId}"${buscando ? ' aria-disabled="true"' : ""}>` +
+      `<span class="dash-day-chev" aria-hidden="true"></span>` +
+      `<span class="dash-day-date">${escapeHtml(fecha)}</span>` +
+      `<span class="dash-day-count">${n} ${n === 1 ? "vale" : "vales"}</span>` +
+      `<span class="dash-day-sub">${money(g.subtotal)}</span>` +
+      `</button>` +
+      `<ul class="dash-day-list" id="${panelId}"${open ? "" : " hidden"}>` +
+      visibles.map((r) =>
+        `<li class="dash-day-vale"><span class="dash-code">${r.folio ? `Folio ${escapeHtml(formatFolio(r.folio))}` : '<span class="muted">Digital · sin folio</span>'}</span>` +
+        `<span class="dash-day-monto">${money(r.monto)}</span></li>`
+      ).join("") +
+      `</ul></section>`
+    );
+  }
+  dashDetailDays.innerHTML = html.join("");
+  dashDetailDays.hidden = rows.length === 0;
+  dashDetailQStatus.textContent = !buscando ? ""
+    : !qDigits ? "Escribe los dígitos del folio."
+    : matches === 0 ? "Ningún folio coincide en este detalle."
+    : `${matches} ${matches === 1 ? "coincidencia" : "coincidencias"}`;
 }
 
 function renderDashChart(records, periodRanking, colors) {

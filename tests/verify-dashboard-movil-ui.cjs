@@ -95,6 +95,16 @@ const DELTA_CLASE = { '↑': 'stat-trend--up', '↓': 'stat-trend--down', '=': '
       const mobile = width < 600;
       const context = await browser.newContext({ viewport: { width, height: 900 }, isMobile: mobile, hasTouch: mobile, deviceScaleFactor: mobile ? 2 : 1 });
       await context.addInitScript(() => { sessionStorage.setItem('vales_unlocked', '1'); window.__writes = 0; });
+      // «Hoy» = día 28 del mes en curso (el reloj sigue corriendo): la
+      // comparación del mes en curso usa los MISMOS días del mes anterior, y
+      // con el 28 entran todos los vales sembrados (hasta el día 20), así el
+      // resultado no depende del día en que se corre la prueba.
+      await context.addInitScript(() => {
+        const Real = Date, h = new Real();
+        const delta = new Real(h.getFullYear(), h.getMonth(), 28, 12).getTime() - Real.now();
+        class F extends Real { constructor(...a) { super(...(a.length ? a : [Real.now() + delta])); } static now() { return Real.now() + delta; } }
+        window.Date = F;
+      });
       const page = await context.newPage();
       const errors = []; page.on('pageerror', (e) => errors.push(e.message));
       await context.route('**/*', async (route) => {
@@ -216,7 +226,7 @@ const DELTA_CLASE = { '↑': 'stat-trend--up', '↓': 'stat-trend--down', '=': '
         await page.waitForSelector('#dash-detail:not([hidden])');
         assert.equal(await page.locator('#dash-detail-name').innerText(), n('A'));
         assert.equal(await page.inputValue('#dash-mes'), monthKey(2), 'el segmento también elige su mes');
-        assert.match(await page.locator('#dash-detail-summary').innerText(), /1 vale activo · \$500/);
+        assert.equal(await page.locator('#dash-detail-summary').getAttribute('aria-label'), '1 vale activo · $500');
         await page.click('#dash-detail-close');
         await page.waitForSelector('#dash-detail', { state: 'hidden' });
 
@@ -247,7 +257,7 @@ const DELTA_CLASE = { '↑': 'stat-trend--up', '↓': 'stat-trend--down', '=': '
         await page.locator('#dash-desglose-list .desg-row', { hasText: n('M') }).tap();
         await page.waitForSelector('#dash-detail:not([hidden])');
         assert.equal(await page.locator('#dash-detail-name').innerText(), n('M'));
-        assert.match(await page.locator('#dash-detail-summary').innerText(), /1 vale activo · \$1,000/);
+        assert.equal(await page.locator('#dash-detail-summary').getAttribute('aria-label'), '1 vale activo · $1,000');
         assert.equal(await page.locator('#dash-desglose-list .desg-row--selected').innerText().then((t) => t.includes(n('M'))), true);
         await quieto();
         await page.screenshot({ path: path.join(out, `dashboard-movil-${width}-detalle.png`) });

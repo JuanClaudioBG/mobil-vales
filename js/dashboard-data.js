@@ -249,3 +249,153 @@ export function compareWithPrevious(currentRanking, previousRanking) {
   }
   return out;
 }
+
+/* ===========================================================================
+   Pulso de operación: señales de alerta con los vales que ya hay.
+   ===========================================================================
+   Compara el mes elegido contra los MISMOS DÍAS de meses anteriores: con el
+   mes en curso (p. ej. al día 10) se compara contra el 1–10 de cada mes
+   anterior, no contra meses completos. Así el comparativo no «baja» sólo
+   porque el mes todavía no termina.
+     · Gasto: contra el mes anterior y contra el promedio de hasta 3 meses.
+     · Personas que gastan bastante más que su propio promedio.
+     · Personas que cargan bastante más seguido que antes (días con vales).
+     · Anulaciones del periodo.
+   Sólo cuentan como meses de referencia los que tienen algún vale (en todo el
+   historial): antes de que existiera la app no hay datos, y promediar esos
+   ceros haría parecer que todo sube. */
+
+export const PULSE_RULES = Object.freeze({
+  meses: 3, // meses de referencia para el promedio
+  gastoPct: 0.3, // «gasta más»: al menos +30 % sobre su promedio…
+  gastoMin: 500, // …y al menos $500 más (evita alertas por un vale suelto)
+  nuevoMin: 1000, // sin gasto en los meses de referencia: alerta desde $1,000
+  frecuencia: 1.5, // «carga más seguido»: 1.5× las cargas por día de antes…
+  cargasMin: 3, // …con al menos 3 días de carga en el periodo
+  pocosDias: 7, // con el mes en curso antes del día 7 las señales son poco firmes
+});
+
+// Día de corte para comparar: el día de hoy si `key` es el mes en curso y no
+// ha terminado; null si el mes está completo (se compara el mes entero).
+export function stretchCutoff(key, today = new Date()) {
+  if (key !== isoMonth(today)) return null;
+  const last = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate();
+  return today.getDate() >= last ? null : today.getDate();
+}
+
+// Rango comparable de un mes: del día 1 al día de corte (o el mes completo).
+export function comparableRange(key, cutoff) {
+  const r = monthRange(key);
+  if (!cutoff) return r;
+  const [y, m] = key.split("-").map(Number);
+  const last = new Date(y, m, 0).getDate();
+  return { dateFrom: r.dateFrom, dateTo: isoDay(new Date(y, m - 1, Math.min(cutoff, last))) };
+}
+
+// Los `n` meses anteriores a `key`, del más reciente al más antiguo.
+export function previousMonthKeys(key, n) {
+  const [y, m] = key.split("-").map(Number);
+  return Array.from({ length: n }, (_, i) => isoMonth(new Date(y, m - 2 - i, 1)));
+}
+
+const daysIn = ({ dateFrom, dateTo }) =>
+  Math.round((new Date(dateTo + "T12:00:00") - new Date(dateFrom + "T12:00:00")) / 86400000) + 1;
+
+// Total activo y días con carga (persona + día) por solicitante.
+function porSolicitante(rows) {
+  const map = new Map();
+  for (const r of activeOnly(rows)) {
+    const name = nameOf(r);
+    const p = map.get(name) || { total: 0, dias: new Set() };
+    p.total += amountOf(r);
+    if (r.date) p.dias.add(isoDay(r.date));
+    map.set(name, p);
+  }
+  return map;
+}
+
+/* `records`: todos los vales normalizados; `dims`: filtros Persona/Tipo;
+   `key`: mes elegido "YYYY-MM". El periodo actual es el mes completo (lo
+   mismo que suman las KPI); los de referencia se recortan al día de corte. */
+export function operationPulse(records, dims, key, today = new Date()) {
+  const R = PULSE_RULES;
+  const { persona = "", tipo = "" } = dims || {};
+  const cutoff = stretchCutoff(key, today);
+  const firstMonth = records.reduce((min, r) => {
+    if (!r.date) return min;
+    const k = isoMonth(r.date);
+    return !min || k < min ? k : min;
+  }, null);
+  const curRange = monthRange(key);
+  const cur = filterDashboardVales(records, { persona, tipo, ...curRange });
+  const curDias = cutoff || daysIn(curRange);
+  const refs = previousMonthKeys(key, R.meses)
+    .filter((k) => firstMonth && k >= firstMonth)
+    .map((k) => {
+      const range = comparableRange(k, cutoff);
+      const rows = filterDashboardVales(records, { persona, tipo, ...range });
+      return { key: k, range, dias: daysIn(range), rows, total: calculateDashboardMetrics(rows).total };
+    });
+  const n = refs.length;
+  const total = calculateDashboardMetrics(cur).total;
+  const pct = (a, b) => (b ? Math.round(((a - b) / b) * 100) : null);
+  const anterior = refs[0] || null;
+  const promedio = n ? refs.reduce((s, r) => s + r.total, 0) / n : null;
+
+  // Cada persona contra sí misma.
+  const ahora = porSolicitante(cur);
+  const antes = new Map();
+  for (const ref of refs) {
+    for (const [name, p] of porSolicitante(ref.rows)) {
+      const a = antes.get(name) || { total: 0, cargas: 0 };
+      a.total += p.total;
+      a.cargas += p.dias.size;
+      antes.set(name, a);
+    }
+  }
+  const diasRef = refs.reduce((s, r) => s + r.dias, 0);
+  const gastoAlto = [];
+  const masSeguido = [];
+  if (n) {
+    for (const [name, p] of ahora) {
+      const a = antes.get(name) || { total: 0, cargas: 0 };
+      const prom = a.total / n;
+      if (prom > 0 && p.total >= prom * (1 + R.gastoPct) && p.total - prom >= R.gastoMin) {
+        gastoAlto.push({ name, total: p.total, promedio: Math.round(prom), diff: Math.round(p.total - prom), pct: pct(p.total, prom), nuevo: false });
+      } else if (prom === 0 && p.total >= R.nuevoMin) {
+        gastoAlto.push({ name, total: p.total, promedio: 0, diff: p.total, pct: null, nuevo: true });
+      }
+      const cargas = p.dias.size;
+      if (cargas >= R.cargasMin && a.cargas > 0) {
+        const tasa = cargas / curDias;
+        const tasaAntes = a.cargas / diasRef;
+        if (tasa >= tasaAntes * R.frecuencia) {
+          masSeguido.push({ name, cargas, cada: +(1 / tasa).toFixed(1), cadaAntes: +(1 / tasaAntes).toFixed(1), veces: +(tasa / tasaAntes).toFixed(1) });
+        }
+      }
+    }
+  }
+  // Mayor exceso primero; a igual exceso, antes quien sí tenía historial.
+  gastoAlto.sort((a, b) => b.diff - a.diff || a.nuevo - b.nuevo || a.name.localeCompare(b.name, "es"));
+  masSeguido.sort((a, b) => b.veces - a.veces || a.name.localeCompare(b.name, "es"));
+
+  const anulados = (rows) => rows.filter((r) => r.anulado).length;
+  return {
+    key, cutoff, refs: refs.map(({ key, range, dias, total }) => ({ key, range, dias, total })),
+    gasto: {
+      total,
+      anterior: anterior ? anterior.total : null,
+      vsAnterior: anterior ? pct(total, anterior.total) : null,
+      promedio: promedio === null ? null : Math.round(promedio),
+      vsPromedio: promedio ? pct(total, promedio) : null,
+    },
+    gastoAlto,
+    masSeguido,
+    anulaciones: {
+      actual: anulados(cur),
+      vales: cur.length,
+      anterior: anterior ? anulados(anterior.rows) : null,
+    },
+    pocosDias: Boolean(cutoff && cutoff < R.pocosDias),
+  };
+}
