@@ -1,3 +1,72 @@
+# Traspaso: F1 — acceso con cuentas (12 dic 2026) — LOCAL, sin publicar
+
+Prevalece sobre las secciones antiguas de abajo en lo que toque a acceso.
+
+- **Ramas (sin push):** `f0-robustez-y-respaldo` (sobre `b0fc841`: reloj fijo
+  en `verify-robustez`, respaldo cifrado) y `f1-autenticacion` (sobre la
+  anterior). `main` sigue en `b0fc841`, que es lo publicado.
+- **Producción no se tocó:** reglas, Auth, Pages y datos siguen como estaban.
+  Plan de corte, contención y rollback: `docs/acceso.md`.
+- **Qué cambia:** `js/acceso.js` (cuenta + PIN local + bloqueo), `js/pin-local.js`,
+  reglas con `operadores()` y autoría por token, «Registrado por» de la cuenta,
+  `reglas/pausa.rules`, `herramientas/vista-previa/`.
+
+### Presupuesto de expresiones de las reglas (hallazgo)
+
+Firestore corta en **1000 expresiones por evaluación de documento** (se midió:
+el límite es por documento, no por lote, porque el margen de 1 vale y de 20 es
+el mismo). `tests/verify-reglas-margen.mjs` añade expresiones de relleno hasta
+que la escritura falla y mide el margen en unidades de relleno:
+
+| Reglas | Margen |
+| --- | --- |
+| Publicadas (`b0fc841`) | 83 |
+| F1 | 75 (mínimo exigido por la prueba: 60) |
+
+Las reglas publicadas ya gastaban casi todo el presupuesto. Una primera
+versión de F1 bajó a 64, y en el emulador el perdedor de dos carritos
+simultáneos recibía un 500 en vez de un rechazo limpio. Se recuperó margen así:
+
+- un mapa plano `uid → sesionDesde` con `.get(uid, 9999999999)`;
+- se quitaron dos validaciones redundantes de autoría.
+
+Antes de ampliar las reglas (segundo inventario, «Personal»), medir con esa
+prueba.
+
+### Emuladores en `es_MX`
+
+El jar del emulador de Firestore lanza `MissingResourceException` al formatear
+algunos rechazos con la configuración regional `es_MX`, y responde 500. Hay que
+arrancarlo siempre con `-Duser.language=en -Duser.country=US`.
+
+### Pruebas (todas locales)
+
+```bash
+export PATH="/opt/homebrew/opt/openjdk/bin:$PATH"
+java -Duser.language=en -Duser.country=US -jar ~/.cache/firebase/emulators/cloud-firestore-emulator-v1.22.0.jar \
+  --host 127.0.0.1 --port 8089 --rules "$PWD/firestore.rules" &
+(cd tests/fixtures && firebase emulators:start --only auth --config emulador-auth.json --project demo-ui-release) &
+python3 -m http.server 8792 --bind 127.0.0.1 &   # pruebas de UI con dobles
+python3 -m http.server 8793 --bind 127.0.0.1 &   # verify-ui-release (SDK real)
+for t in tests/*.mjs; do node "$t"; done          # las de reglas/respaldo piden FIRESTORE_EMULATOR_HOST=127.0.0.1:8089
+for t in tests/*.cjs; do PLAYWRIGHT_MODULE=… SDK_CACHE=… node "$t"; done
+```
+
+`SDK_CACHE` es una carpeta con `firebase-app.js`, `firebase-firestore.js` y
+`firebase-auth.js` 10.12.0. Ninguna prueba sale a producción: los proyectos
+son `demo-*` y las cuentas, `@ejemplo.invalid`.
+
+### Observado y no resuelto
+
+En **WebKit** de Playwright contra el emulador, la consulta de existencias al
+pulsar «Registrar» a veces agota su tiempo. La app responde «No pudimos
+consultar las existencias…» y no escribe nada. Pasa igual con `b0fc841` en las
+mismas condiciones (6 de 6 intentos), así que no lo introdujo F1. En Chromium
+no ocurre. Queda por comprobarlo en un iPhone real con producción, tras el
+corte.
+
+---
+
 # Traspaso: etapa 1 de integridad (15 nov 2026)
 
 ## Estado al cierre del 15 nov 2026 (prevalece sobre lo de abajo)

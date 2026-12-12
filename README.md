@@ -4,23 +4,29 @@ App web sencilla (HTML + CSS + JavaScript vanilla, **sin paso de build**) para
 registrar vales de gasolina en Firestore. Se despliega directamente en **GitHub
 Pages**.
 
-- Colección única en Firestore: `vales`
-- Acceso mediante **PIN del lado del cliente** (ver advertencia de seguridad)
-- Actualizaciones en tiempo real con `onSnapshot`
+- Colecciones en Firestore: `vales` e `inventario`
+- Acceso con **cuenta de Firebase Authentication** (correo y contraseña) de los
+  dos operadores, más un **PIN local** de 4 dígitos en cada teléfono
+  (ver `docs/acceso.md`)
 
 ---
 
-## ⚠️ Advertencia de seguridad (léela)
+## Seguridad (léela)
 
-El PIN **sólo oculta la interfaz**. No es seguridad real:
+Desde F1 (rama `f1-autenticacion`; ver `docs/acceso.md`):
 
-- La configuración de Firebase viaja al navegador de cualquier visitante.
-- Cualquiera con el `projectId` puede leer/escribir en `vales` **sin** el PIN.
-- Las reglas de Firestore validan la **forma y el tamaño** de los documentos,
-  pero **no controlan quién** accede.
+- **Quién** accede lo deciden Firebase Authentication y `firestore.rules`: sólo
+  los UID de `operadores()`, con cuenta de correo y contraseña. Sin sesión no
+  se lee ni se escribe nada.
+- El **PIN local** es una protección complementaria del teléfono (bloqueo por
+  inactividad, segundo plano y confirmación de acciones sensibles). No está en
+  el código: cada teléfono guarda sólo su derivación PBKDF2.
+- La configuración de Firebase (`apiKey`, `projectId`) es pública por diseño;
+  no da acceso por sí sola.
+- En el repositorio no van correos, contraseñas ni PIN.
 
-Esto es aceptable **sólo** porque el equipo es de confianza y los datos no son
-sensibles. Si eso cambia, migra a **Firebase Authentication**.
+> Hasta que F1 se publique, las reglas en producción siguen permitiendo leer
+> sin sesión. La contención y el orden de publicación están en `docs/acceso.md`.
 
 ---
 
@@ -30,7 +36,8 @@ sensibles. Si eso cambia, migra a **Firebase Authentication**.
 2. Crea una base de datos **Cloud Firestore** (modo producción).
 3. Registra una **App web** y copia el objeto de configuración.
 4. Pega esos valores en **`js/config.js`** (reemplaza los `REEMPLAZAR_…`).
-5. Cambia el `ACCESS_PIN` en el mismo archivo.
+5. Activa **Authentication → correo/contraseña**, crea las cuentas y pon sus
+   UID en `operadores()` de `firestore.rules` (`docs/acceso.md`, sección 3).
 
 ### Publicar las reglas de seguridad
 
@@ -47,13 +54,16 @@ npx -y firebase-tools@latest deploy --only firestore:rules
 
 ## 2. Probar localmente
 
-Como usa módulos ES, ábrelo con un servidor local (no con `file://`):
+Vista previa con emuladores, cuentas y datos **ficticios** (no toca
+producción):
 
 ```bash
-cd Mobil
-python3 -m http.server 8000
-# abre http://localhost:8000
+node herramientas/vista-previa/vista-previa.mjs
+# abre http://127.0.0.1:8780
 ```
+
+Servir el repo tal cual (`python3 -m http.server`) apunta al proyecto real:
+sólo sirve para mirar la pantalla de entrada.
 
 ---
 
@@ -96,12 +106,18 @@ se recarga al instante.
 
 ```
 Mobil/
-├── index.html            # Interfaz (pantalla de PIN + captura + tabla)
+├── index.html            # Interfaz (acceso + captura + historial + admin + inventario)
 ├── css/styles.css        # Estilos
 ├── js/
-│   ├── config.js         # ⚙️  Config de Firebase + PIN  (EDITAR AQUÍ)
-│   └── app.js            # Lógica de la app + Firestore
-├── firestore.rules       # Reglas de seguridad (prototipo)
+│   ├── config.js         # ⚙️  Config de Firebase y catálogo (sin PIN)
+│   ├── acceso.js         # Cuenta (Firebase Auth) + PIN local + bloqueo
+│   ├── pin-local.js      # Derivación y esperas del PIN (sin DOM)
+│   ├── app.js            # Lógica de la app + Firestore
+│   └── inventario.js     # Inventario de folios de Combusa
+├── firestore.rules       # Reglas: operadores autorizados + forma e integridad
+├── reglas/pausa.rules    # Pausa operativa de emergencia (todo cerrado)
+├── herramientas/         # Respaldo cifrado y vista previa local
+├── docs/                 # acceso.md, respaldo.md, HANDOFF.md
 ├── firestore.indexes.json
 ├── firebase.json
 ├── .nojekyll
@@ -116,5 +132,7 @@ Mobil/
 | `categoria`     | string    | sí        | `Empleado` o `Familia`       |
 | `monto`         | number    | sí        | 200, 300, 500 o 1000         |
 | `fecha`         | timestamp | sí        | `serverTimestamp()`          |
-| `registradoPor` | string    | sí        | 1–100 caracteres             |
+| `registradoPor` | string    | sí        | 1–100; desde F1 = nombre de la cuenta (`token.name`) |
+| `registradoPorUid` | string | altas nuevas | UID de la cuenta; falta en históricos |
+| `anuladoPor` / `anuladoPorUid` | string | anulaciones nuevas | cuenta que anula |
 | `notas`         | string    | no        | 0–500 caracteres             |
