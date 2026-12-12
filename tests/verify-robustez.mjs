@@ -31,6 +31,34 @@ import { webcrypto } from "node:crypto";
 import * as utils from "../js/utils.js";
 import * as dashboardData from "../js/dashboard-data.js";
 
+// --- Reloj de la prueba --------------------------------------------------------
+// Los vales de prueba son de noviembre de 2026 y el Historial abre en el mes en
+// curso (currentMonthKey() → new Date()). Sin esto, el resultado dependía del
+// día en que se corriera la prueba (fallaba desde el 1-dic-2026).
+// El calendario arranca el 16-nov-2026 a mediodía en hora LOCAL (el mismo día
+// que usan los vales y registroGuardado()), así que tampoco depende de la zona
+// horaria. El tiempo AVANZA a ritmo real: los márgenes con Date.now() (fusión
+// de eventos, MIN_RELOAD_GAP_MS, reintentos) se comportan igual que en la app.
+const FechaReal = globalThis.Date;
+const AHORA_PRUEBA = new FechaReal(2026, 10, 16, 12, 0, 0).getTime();
+const INICIO_REAL = FechaReal.now();
+const ahoraPrueba = () => AHORA_PRUEBA + (FechaReal.now() - INICIO_REAL);
+class FechaPrueba extends FechaReal {
+  constructor(...args) {
+    super(...(args.length ? args : [ahoraPrueba()]));
+  }
+  static now() {
+    return ahoraPrueba();
+  }
+  // Una fecha creada con la clase real sigue siendo «instanceof Date».
+  static [Symbol.hasInstance](x) {
+    return x instanceof FechaReal;
+  }
+}
+// utils.js y dashboard-data.js (los reales) resuelven `Date` al llamarse; js/app.js
+// lo recibe en su contexto de vm (ver cargarApp).
+globalThis.Date = FechaPrueba;
+
 if (!fs.existsSync("js/app.js")) {
   console.error("Ejecuta este script desde la raíz del repo: node tests/verify-robustez.mjs");
   process.exit(1);
@@ -327,6 +355,7 @@ function cargarApp({ almacenamiento = almacenamientoNormal(), versiones = ["prue
     navigator: { onLine: true },
     alert: (msg) => { throw new Error("alert inesperado: " + msg); },
     crypto: webcrypto,
+    Date: FechaPrueba, // mismo reloj que el resto de la prueba
     URL,
     console: { ...console, warn() {}, error() {} }, // los fallos simulados no ensucian la salida
   };
@@ -349,6 +378,9 @@ function cargarApp({ almacenamiento = almacenamientoNormal(), versiones = ["prue
   guion.runInContext(ctx); // ← js/app.js, de la primera línea a la última
 
   const leer = (expresion) => vm.runInContext(expresion, ctx); // let/const del módulo
+  // Guarda: si el reloj dejara de aplicarse, esto falla con un mensaje claro
+  // en vez de dejar el Historial vacío en pruebas que no tratan de fechas.
+  assert.equal(el("filtro-mes").value, "2026-11", "el Historial debe abrir en el mes del reloj de la prueba");
   const estado = () => ({
     vales: leer("allVales").map((v) => v.id),
     filas: el("vales-body").children.length,
