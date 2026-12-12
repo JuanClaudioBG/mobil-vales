@@ -49,11 +49,18 @@ const CUENTAS = [
 ];
 
 const hijos = [];
+let carpetaTemporal = null; // bitácoras y configuración de los emuladores
 function terminar(codigo = 0) {
   for (const h of hijos) {
     try { h.kill("SIGTERM"); } catch (_) {}
   }
-  setTimeout(() => process.exit(codigo), 600);
+  setTimeout(() => {
+    // Al salir bien se borra; si algo falló se conserva para revisar las bitácoras.
+    if (carpetaTemporal && codigo === 0) {
+      try { fs.rmSync(carpetaTemporal, { recursive: true, force: true }); } catch (_) {}
+    }
+    process.exit(codigo);
+  }, 600);
 }
 process.on("SIGINT", () => terminar(0));
 process.on("SIGTERM", () => terminar(0));
@@ -93,6 +100,7 @@ async function levantarEmuladores() {
     if (!(await puertoLibre(puerto))) throw new Error(`El puerto ${puerto} (${nombre}) está ocupado. ¿Hay otra vista previa abierta?`);
   }
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "vales-vista-previa-"));
+  carpetaTemporal = tmp;
   const bitacora = (n) => fs.openSync(path.join(tmp, n), "w");
   // Firestore. Con idioma inglés: en es_MX el emulador falla al formatear
   // algunos rechazos de reglas (MissingResourceException → 500).
