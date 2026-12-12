@@ -1,21 +1,20 @@
 rules_version = '2';
 
 // ===============================================================
-//  PROTOTIPO de reglas de seguridad  —  App de vales de gasolina
+//  Reglas de seguridad  —  App de vales de gasolina (F1: acceso con cuenta)
 // ===============================================================
 //
-//  ⚠️  ADVERTENCIA IMPORTANTE
-//  A petición explícita, esta colección permite LECTURA y ESCRITURA
-//  SIN AUTENTICACIÓN. El "PIN" de la app es sólo del lado del cliente y
-//  NO protege estos datos: cualquiera que conozca el projectId puede leer,
-//  crear o modificar documentos directamente dentro de las validaciones.
+//  QUIÉN: sólo los dos operadores, identificados por el UID de su cuenta de
+//  Firebase Authentication (correo y contraseña). Todo lo demás se deniega:
+//  sin sesión, cuentas anónimas, cuentas creadas por terceros y sesiones
+//  iniciadas antes de su `sesionDesde` (revocación). Ver operadores().
 //
-//  Estas reglas hacen lo ÚNICO posible sin autenticación: validar la FORMA
-//  y el TAMAÑO de cada documento para limitar spam, basura y ataques de
-//  agotamiento (payloads gigantes). NO controlan QUIÉN accede.
+//  QUÉ: además se valida la FORMA de cada documento y la integridad de la
+//  asignación, la anulación y la devolución de folios. Esas garantías no
+//  cambiaron con F1: esOperador() no lee ningún documento, así que tampoco
+//  cambia el presupuesto de accesos (ver docs/HANDOFF.md).
 //
-//  Si algún día los datos dejan de ser de confianza, la solución real es
-//  Firebase Authentication + reglas basadas en el usuario. Con gusto te ayudo.
+//  El PIN de la app es sólo un bloqueo local del teléfono; no interviene aquí.
 //
 // ===============================================================
 //  Modelo de datos asumido
@@ -29,7 +28,12 @@ rules_version = '2';
 //    - monto:          number   (requerido, en [200, 300, 500, 1000, 4000])
 //    - fechaVale:      timestamp(requerido; fecha del vale elegida por el usuario)
 //    - createdAt:      timestamp(requerido; serverTimestamp() del sistema)
-//    - registradoPor:  string   (requerido, 1..100)
+//    - registradoPor:  string   (requerido, 1..100; en altas nuevas = nombre
+//                                 de la cuenta que registra, token.name)
+//    - registradoPorUid: string (altas nuevas: UID de quien registra; falta en
+//                                 los históricos)
+//    - anuladoPor:     string   (anulaciones nuevas: nombre de la cuenta)
+//    - anuladoPorUid:  string   (anulaciones nuevas: UID de quien anula)
 //    - notas:          string   (opcional, 0..500)
 //    - anulado:        bool      (opcional; borrado suave)
 //    - anuladoEn:      timestamp (opcional; cuándo se anuló)
@@ -76,12 +80,50 @@ rules_version = '2';
 //                                comprobar que la devolución corresponde a la
 //                                asignación vigente. Ver invIsReturn().)
 //    - importadoEn:    timestamp(requerido; serverTimestamp() de la importación)
-//    - importadoPor:   string   (requerido, 1..100)
+//    - importadoPor:   string   (requerido, 1..100; importaciones nuevas =
+//                                nombre de la cuenta, token.name)
+//    - importadoPorUid: string  (importaciones nuevas: UID de quien importa)
+//    - aprobadoPor:    string   (sólo al aprobar un folio en revisión: nombre)
+//    - aprobadoPorUid: string   (sólo al aprobar: UID de quien aprueba)
 //
 // ===============================================================
 
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    // --------- Operadores autorizados ---------
+    // UID de Firebase Auth → `sesionDesde`: instante (segundos desde 1970,
+    // UTC) a partir del cual valen sus sesiones. Para revocar las sesiones
+    // abiertas de una cuenta (teléfono perdido o robado) se sube su valor a
+    // «ahora» y se despliegan las reglas: en ~1 minuto se rechazan sus tokens,
+    // incluido el que siga vigente, y la persona vuelve a entrar con su
+    // contraseña. Los marcadores UID-PENDIENTE-* NO son UID válidos (llevan
+    // guiones): mientras no se sustituyan por los reales, nadie tiene acceso.
+    function operadores() {
+      return {
+        'UID-PENDIENTE-OPERADOR-1': 0,
+        'UID-PENDIENTE-OPERADOR-2': 0
+      };
+    }
+
+    // Cero get()/exists(): sólo mira el token de la petición. Un UID que no
+    // está en el mapa toma un `sesionDesde` inalcanzable (año 2286) y queda
+    // fuera. Es deliberadamente barata: estas reglas ya usan buena parte del
+    // límite de 1000 expresiones por documento (ver docs/HANDOFF.md).
+    function esOperador() {
+      return request.auth != null &&
+             request.auth.token.firebase.sign_in_provider == 'password' &&
+             request.auth.token.auth_time > operadores().get(request.auth.uid, 9999999999);
+    }
+
+    // Autoría de una escritura nueva: el UID es el de la petición y el nombre
+    // visible es el nombre de la cuenta (no lo teclea nadie). Basta con esto:
+    // estos campos sólo se pueden escribir al crear, anular, importar o
+    // aprobar, y en las cuatro rutas se exige autoria().
+    function autoria(campoNombre, campoUid) {
+      return request.resource.data[campoUid] == request.auth.uid &&
+             request.resource.data[campoNombre] == request.auth.token.name;
+    }
 
     // --------- Funciones de ayuda ---------
     // 'fecha' (legacy) se incluye para que los documentos ANTIGUOS —guardados
@@ -90,7 +132,8 @@ service cloud.firestore {
       return request.resource.data.keys().hasOnly(
         ['nombre', 'categoria', 'monto', 'fechaVale', 'fecha', 'createdAt',
          'registradoPor', 'notas', 'anulado', 'anuladoEn', 'batchId', 'qrCode',
-         'folio', 'vencimiento', 'esquema', 'vehiculo']
+         'folio', 'vencimiento', 'esquema', 'vehiculo',
+         'registradoPorUid', 'anuladoPor', 'anuladoPorUid']
       );
     }
 
@@ -188,6 +231,9 @@ service cloud.firestore {
              isValidString('batchId', 1, 64) &&
              request.resource.data.anulado == false &&
              !('anuladoEn' in request.resource.data) &&
+             !('anuladoPor' in request.resource.data) &&
+             !('anuladoPorUid' in request.resource.data) &&
+             autoria('registradoPor', 'registradoPorUid') &&
              request.resource.data.fechaVale is timestamp &&
              request.resource.data.createdAt is timestamp &&
              request.resource.data.createdAt == request.time &&
@@ -258,7 +304,8 @@ service cloud.firestore {
              // ya pertenecía a otro vale (folio duplicado).
              resource.data.get('anulado', false) != true &&
              request.resource.data.diff(resource.data).affectedKeys()
-               .hasOnly(['anulado', 'anuladoEn']) &&
+               .hasOnly(['anulado', 'anuladoEn', 'anuladoPor', 'anuladoPorUid']) &&
+             autoria('anuladoPor', 'anuladoPorUid') &&
              request.resource.data.anulado == true &&
              request.resource.data.anuladoEn is timestamp &&
              request.resource.data.anuladoEn == request.time &&
@@ -274,21 +321,21 @@ service cloud.firestore {
 
     // --------- Colección de vales ---------
     match /vales/{valeId} {
-      // Lectura pública (solicitada explícitamente; datos no sensibles).
-      allow read: if true;
+      // esOperador() va primero: sin cuenta autorizada no se evalúa (ni se
+      // cobra) ninguna lectura de documentos de las validaciones.
+      allow read: if esOperador();
 
-      // Escritura pública, pero SÓLO si el documento cumple el esquema.
-      allow create: if isValidNewVale(valeId);
+      allow create: if esOperador() && isValidNewVale(valeId);
       // El borrado suave (anular) es un 'update'; tolera documentos antiguos.
-      allow update: if isValidValeAnnulment(valeId);
+      allow update: if esOperador() && isValidValeAnnulment(valeId);
 
       // Sin borrado físico: se usa borrado suave (anulado = true).
       allow delete: if false;
     }
 
     // --------- Inventario de vales físicos de Combusa ---------
-    // Mismo modelo de seguridad que 'vales': acceso público, validado por FORMA.
-    // Lo que estas reglas SÍ garantizan:
+    // Mismo modelo que 'vales': sólo operadores, y validado por FORMA.
+    // Lo que estas reglas además garantizan:
     //   · un folio no se puede reimportar ni reescribir (los datos del vale
     //     físico son inmutables una vez importados);
     //   · una actualización sólo puede tocar los campos de asignación, así que
@@ -299,7 +346,8 @@ service cloud.firestore {
         return request.resource.data.keys().hasOnly(
           ['folio', 'monto', 'status', 'vencimiento', 'qrImageBase64',
            'decodeError', 'decodedPayload', 'asignadoA', 'asignadoEn',
-           'batchId', 'importadoEn', 'importadoPor', 'devueltoPorVale', 'asignadoValeId']
+           'batchId', 'importadoEn', 'importadoPor', 'devueltoPorVale', 'asignadoValeId',
+           'importadoPorUid', 'aprobadoPor', 'aprobadoPorUid']
         );
       }
 
@@ -390,16 +438,20 @@ service cloud.firestore {
                // Un folio recién importado nunca ha sido devuelto.
                !('devueltoPorVale' in request.resource.data) &&
                request.resource.data.get('asignadoValeId', null) == null &&
+               !('aprobadoPor' in request.resource.data) &&
+               !('aprobadoPorUid' in request.resource.data) &&
+               autoria('importadoPor', 'importadoPorUid') &&
                request.resource.data.importadoEn == request.time;
       }
 
-      // Aprobación manual: sólo desbloquea el status. decodeError y el payload
-      // permanecen inmutables como evidencia de la revisión.
+      // Aprobación manual: sólo desbloquea el status y deja constancia de quién
+      // aprobó. decodeError y el payload permanecen inmutables como evidencia.
       function invIsApproval() {
         return resource.data.status == 'revision_requerida' &&
                request.resource.data.status == 'disponible' &&
                request.resource.data.diff(resource.data).affectedKeys()
-                 .hasOnly(['status']);
+                 .hasOnly(['status', 'aprobadoPor', 'aprobadoPorUid']) &&
+               autoria('aprobadoPor', 'aprobadoPorUid');
       }
 
       // El vale debe CREARSE en este lote, no ser un registro previo ni una
@@ -488,14 +540,14 @@ service cloud.firestore {
                (invIsApproval() || invIsAssignment() || invIsReturn());
       }
 
-      // Lectura pública: la app necesita el QR y las existencias.
-      allow read: if true;
+      // Los QR tienen valor económico: sólo los operadores los leen.
+      allow read: if esOperador();
 
       // 'create' sólo aplica si el documento NO existe: reimportar el mismo
       // folio es un 'update', que invIsValidUpdate() rechaza al cambiar campos
       // congelados.
-      allow create: if invIsValidNew();
-      allow update: if invIsValidUpdate();
+      allow create: if esOperador() && invIsValidNew();
+      allow update: if esOperador() && invIsValidUpdate();
 
       // Un vale físico importado no se borra: se marca 'canjeado' o 'vencido'.
       allow delete: if false;

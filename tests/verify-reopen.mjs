@@ -46,7 +46,7 @@ const slice = (src, from, to) => {
 };
 
 // Bloques bajo prueba.
-const reopenSrc = slice(app, "//  Reabrir un vale YA EMITIDO", "// --- PIN de administrador");
+const reopenSrc = slice(app, "//  Reabrir un vale YA EMITIDO", "// --- Confirmación con el PIN local");
 const render = slice(app, "async function renderQrVale()", "// Pinta la imagen real del QR");
 const lookupSrc = slice(inv, "export async function qrImagenDeFolio", "// Recarga el inventario tras devolver");
 const reopen = soloCodigo(reopenSrc);

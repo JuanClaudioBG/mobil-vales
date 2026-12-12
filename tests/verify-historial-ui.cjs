@@ -4,6 +4,7 @@
 // Servir antes la raíz en http://127.0.0.1:8792 (o VALES_UI_URL).
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const assert = require('node:assert/strict');
+const acceso = require('./apoyo/acceso-falso.cjs'); // Auth falso + sesión ficticia
 const fs = require('node:fs');
 const path = require('node:path');
 const root = path.resolve(__dirname, '..');
@@ -11,7 +12,6 @@ const base = process.env.VALES_UI_URL || 'http://127.0.0.1:8792';
 const out = path.join(root, 'docs/capturas-historial');
 const config = `
 export const firebaseConfig = { projectId: 'demo-registro-ui' };
-export const ACCESS_PIN = '0000', ADMIN_PIN = '0000';
 export const COLLECTION = 'vales', INVENTARIO_COLLECTION = 'inventario';
 export const CATEGORIAS = ['Empleado','Familia','Socio'];
 export const MONTOS = [200,300,500,1000], INVENTARIO_MONTOS = MONTOS;
@@ -37,7 +37,7 @@ export async function getDocsFromServer(q){await new Promise(r=>setTimeout(r,50)
 export async function getDocFromServer(ref){window.__qrRead=ref.id;return {exists:()=>true,data:()=>({qrImageBase64:window.__fixtureQr,vencimiento:'2099-12-31'})}}
 export function writeBatch(){window.__writes++;throw new Error('Escrituras prohibidas en esta prueba de interfaz')}
 export function updateDoc(){window.__writes++;throw new Error('Escrituras prohibidas en esta prueba de interfaz')}
-`;
+` + acceso.AUTH_FALSO;
 (async()=>{
   fs.mkdirSync(out,{recursive:true});
   const browser = await chromium.launch({headless:true});
@@ -45,7 +45,8 @@ export function updateDoc(){window.__writes++;throw new Error('Escrituras prohib
   try {
     for(const width of [360,390]) {
       const context=await browser.newContext({viewport:{width,height:1000},isMobile:true,hasTouch:true,deviceScaleFactor:1});
-      await context.addInitScript(()=>{sessionStorage.setItem('vales_unlocked','1');window.__counts=0;window.__reads=0;window.__writes=0;window.__holdCounts=true;});
+      await context.addInitScript(acceso.sesionAbierta());
+      await context.addInitScript(()=>{window.__counts=0;window.__reads=0;window.__writes=0;window.__holdCounts=true;});
       const page=await context.newPage();
       const errors=[];page.on('pageerror',e=>errors.push(e.message));
       await context.route('**/*', async route=>{
@@ -54,7 +55,7 @@ export function updateDoc(){window.__writes++;throw new Error('Escrituras prohib
         if(url.origin!==new URL(base).origin)return route.fulfill({contentType:'application/javascript',body:'/* externo desactivado para prueba */'});
         if(url.pathname==='/js/config.js')return route.fulfill({contentType:'application/javascript',body:config});
         if(url.pathname==='/') {
-          const html=fs.readFileSync(path.join(root,'index.html'),'utf8').replace(/(id="registradoPor"[^>]*value=")[^"]*/, '$1Operador de prueba');
+          const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
           return route.fulfill({contentType:'text/html',body:html});
         }
         return route.continue();

@@ -15,8 +15,6 @@ import {
 
 import {
   firebaseConfig,
-  ACCESS_PIN,
-  ADMIN_PIN,
   COLLECTION,
   CATEGORIAS,
   MONTOS,
@@ -79,6 +77,13 @@ import {
   marcarAsignadosLocal,
   formatFolio,
 } from "./inventario.js";
+import {
+  iniciarAcceso,
+  operadorActual,
+  verificarPinLocal,
+  accesoRechazado,
+  accesoOcupado,
+} from "./acceso.js";
 
 // --- Inicialización de Firebase --------------------------------------------
 const app = initializeApp(firebaseConfig);
@@ -103,12 +108,7 @@ const valesRef = collection(db, COLLECTION);
 // --- Referencias al DOM -----------------------------------------------------
 const $ = (sel) => document.querySelector(sel);
 
-const pinScreen = $("#pin-screen");
-const pinInput = $("#pin-input");
-const pinForm = $("#pin-form");
-const pinError = $("#pin-error");
-
-const appScreen = $("#app-screen");
+// Pantallas de cuenta y PIN: las gestiona js/acceso.js.
 const valeForm = $("#vale-form");
 const btnRegistrar = $("#btn-registrar");
 const formError = $("#form-error");
@@ -165,7 +165,7 @@ const vehiculoSelect = $("#vehiculo");
 const btnCancelar = $("#btn-cancelar");
 const btnConfirmar = $("#btn-confirmar");
 
-// Modal de PIN de administrador
+// Modal de confirmación con el PIN local (anular, aprobar, importar)
 const adminPinModal = $("#admin-pin-modal");
 const adminPinAction = $("#admin-pin-action");
 const adminPinInput = $("#admin-pin-input");
@@ -193,9 +193,6 @@ const qrDone = $("#qr-done");
 const qrPrev = $("#qr-prev");
 const qrNext = $("#qr-next");
 
-// Autocompletado (sólo "Registrado por")
-const registradoPorInput = $("#registradoPor");
-const registradoPorSug = $("#registradoPor-sugerencias");
 
 // Navegación por pestañas
 const tabButtons = document.querySelectorAll(".tab");
@@ -297,9 +294,6 @@ let commitsEnCurso = 0;
    lo libera el desenlace real del commit o una lectura del servidor que
    confirme el vale. Vive en memoria; nunca se reintenta la escritura. */
 let registroIncierto = null;
-
-// Fuente de autocompletado de "Registrado por"
-let registradoresDistintos = [];
 
 // Búsqueda rápida persona -> categoría
 const personaPorNombre = new Map(PERSONAS.map((p) => [p.nombre, p]));
@@ -439,11 +433,13 @@ function isSafeToReload() {
   if (notasInput.value.trim()) return false;
   // No interrumpir consultas de registro ni perder la respuesta de un commit.
   if (saving || revisando || commitsEnCurso > 0) return false;
-  // Cualquier modal abierto (confirmación, QR del vale, PIN de administrador):
+  // Cualquier modal abierto (confirmación, QR del vale, confirmación con PIN):
   // el QR es la única copia que el usuario tiene del vale recién generado.
   if (!confirmModal.hidden || !qrModal.hidden || !adminPinModal.hidden) return false;
   // Importación de PDF en curso: el aviso de avance sigue visible.
   if (invProgress && !invProgress.hidden) return false;
+  // Entrando con la cuenta: petición en vuelo o correo/contraseña tecleados.
+  if (accesoOcupado()) return false;
   return true;
 }
 
@@ -535,34 +531,12 @@ function initVersionCheck() {
 
 initVersionCheck();
 
-// --- Puerta de PIN (sólo cosmética, ver advertencia en config.js) ----------
+// --- Acceso: cuenta + PIN local (js/acceso.js) ------------------------------
+// Nada se lee de Firestore hasta que acceso.js confirma la cuenta, su nombre y
+// el PIN de este teléfono; entonces llama a unlock() UNA vez por carga.
 let inventarioIniciado = false;
 
-/* «Ya se metió el PIN en esta pestaña». Con el almacenamiento bloqueado
-   (cookies desactivadas, modos privados antiguos) el simple acceso a
-   sessionStorage LANZA. Sin estas guardas la excepción cortaba la evaluación
-   del módulo a media carga y la app se quedaba sin formulario, carrito ni
-   pestañas. Si falla: leer devuelve null y guardar no hace nada, así que la
-   app carga normal y pide el PIN en cada carga. */
-function leerDesbloqueo() {
-  try {
-    return sessionStorage.getItem("vales_unlocked");
-  } catch (_) {
-    return null;
-  }
-}
-function guardarDesbloqueo() {
-  try {
-    sessionStorage.setItem("vales_unlocked", "1");
-  } catch (_) {
-    /* sin almacenamiento: se pedirá el PIN de nuevo en la próxima carga */
-  }
-}
-
 function unlock() {
-  pinScreen.hidden = true;
-  appScreen.hidden = false;
-  guardarDesbloqueo();
   loadVales(); // carga inicial (una sola vez); loadVales gestiona sus errores
 
   // El inventario se conecta al entrar (no antes: así no se descarga nada
@@ -575,27 +549,18 @@ function unlock() {
       requestAdminPin,
       showToast,
       onStockChange: renderExistenciasRegistro,
-      // Quién importa el PDF: el mismo nombre que usa "Registrado por".
-      getUsuario: () => registradoPorInput.value.trim() || "Admin",
+      // Quién importa o aprueba: la cuenta con la que se entró.
+      getOperador: operadorActual,
     });
   }
 }
 
-pinForm.addEventListener("submit", (e) => {
-  e.preventDefault();
-  if (pinInput.value.trim() === ACCESS_PIN) {
-    pinError.hidden = true;
-    unlock();
-  } else {
-    pinError.hidden = false;
-    pinInput.value = "";
-    pinInput.focus();
-  }
+iniciarAcceso({
+  app,
+  db,
+  alEntrar: unlock,
+  hayTrabajoPendiente: () => !isSafeToReload(),
 });
-
-if (leerDesbloqueo() === "1") {
-  unlock();
-}
 
 // --- Poblar selects desde la config ----------------------------------------
 function fillSelect(select, values, includeAllOption = false) {
@@ -910,7 +875,6 @@ async function loadVales() {
     });
     loadingEl.hidden = true;
     clearAppError();
-    refreshDerived(); // fuentes de autocompletado
     renderHistorial();
     renderDashboard();
     renderAdmin();
@@ -918,6 +882,12 @@ async function loadVales() {
     if (!vigente()) return; // fallo de una carga vieja: no tapa a la reciente
     loadingEl.hidden = true;
     console.error("Error al cargar los vales:", err);
+    // Las reglas rechazan la LECTURA sólo si la cuenta no está autorizada o
+    // su sesión se revocó: se cierra la sesión (sin borrar el PIN).
+    if (err && err.code === "permission-denied") {
+      accesoRechazado();
+      return;
+    }
     showAppError(mensajeError(err, "cargar el historial"));
   } finally {
     // Mientras la carga más reciente siga en curso, los botones no se sueltan.
@@ -949,10 +919,14 @@ valeForm.addEventListener("submit", async (e) => {
   // Si el toggle está apagado, la fecha es HOY; si está encendido, la del picker.
   const fechaValeStr = fechaAnteriorToggle.checked ? fechaValeInput.value : todayInput();
 
+  // Quién registra sale de la cuenta abierta (no se teclea): las reglas
+  // exigen que coincida con el nombre y el UID del token.
+  const operador = operadorActual();
   const base = {
     nombre: persona ? persona.nombre : "",
     categoria: persona ? persona.categoria : "",
-    registradoPor: registradoPorInput.value.trim(),
+    registradoPor: operador ? operador.nombre : "",
+    registradoPorUid: operador ? operador.uid : "",
     notas: notasInput.value.trim(),
     fechaValeStr,
   };
@@ -1107,7 +1081,9 @@ const MSG_SIN_CONSULTA =
 
 function validarBase(d) {
   if (!d.nombre || !CATEGORIAS.includes(d.categoria)) return "Selecciona una persona del directorio.";
-  if (!d.registradoPor || d.registradoPor.length > 100) return "Indica quién registra el vale (máx. 100).";
+  if (!d.registradoPor || !d.registradoPorUid || d.registradoPor.length > 100) {
+    return "No se reconoce la cuenta con la que entraste. Cierra la app y vuelve a abrirla.";
+  }
   if (!d.fechaValeStr) return "Elige la fecha del vale.";
   if (d.notas && d.notas.length > 500) return "Las notas no pueden superar 500 caracteres.";
   return null;
@@ -1297,6 +1273,7 @@ async function doSave() {
         categoria: base.categoria,
         monto,
         registradoPor: base.registradoPor,
+        registradoPorUid: base.registradoPorUid,
         fechaVale,
         createdAt: serverTimestamp(),
         anulado: false,
@@ -1963,7 +1940,7 @@ function celdaAcciones(v, { conAnular }) {
   return td;
 }
 
-// --- PIN de administrador (reutilizable para acciones sensibles) ------------
+// --- Confirmación con el PIN local (acciones sensibles) ---------------------
 // Devuelve una promesa que resuelve true (PIN correcto) o false (cancelado).
 let adminPinResolver = null;
 function requestAdminPin(actionLabel) {
@@ -1978,6 +1955,7 @@ function requestAdminPin(actionLabel) {
     adminPinAction.textContent = actionLabel || "";
     adminPinInput.value = "";
     adminPinError.hidden = true;
+    adminPinError.textContent = "";
     adminPinModal.hidden = false;
     setTimeout(() => adminPinInput.focus(), 40);
   });
@@ -1988,14 +1966,32 @@ function settleAdminPin(result) {
   adminPinResolver = null;
   if (resolve) resolve(result);
 }
-adminPinOk.addEventListener("click", () => {
-  if (adminPinInput.value.trim() === ADMIN_PIN) {
-    settleAdminPin(true);
-  } else {
-    // PIN incorrecto: muestra error; la acción no procede hasta un PIN válido.
+let comprobandoPin = false;
+adminPinOk.addEventListener("click", async () => {
+  if (comprobandoPin || !adminPinResolver) return;
+  const valor = adminPinInput.value.trim();
+  if (!valor) {
+    adminPinInput.focus();
+    return;
+  }
+  // El PIN es el de ESTE teléfono (js/pin-local.js): comprobarlo tarda unas
+  // décimas. Mientras, no se acepta otro toque ni otro intento.
+  comprobandoPin = true;
+  adminPinOk.disabled = true;
+  try {
+    const r = await verificarPinLocal(valor);
+    if (r.ok) {
+      settleAdminPin(true);
+      return;
+    }
+    // PIN incorrecto o en espera: la acción no procede hasta un PIN válido.
+    adminPinError.textContent = r.mensaje;
     adminPinError.hidden = false;
     adminPinInput.value = "";
     adminPinInput.focus();
+  } finally {
+    comprobandoPin = false;
+    adminPinOk.disabled = false;
   }
 });
 adminPinCancel.addEventListener("click", () => settleAdminPin(false));
@@ -2011,7 +2007,7 @@ adminPinInput.addEventListener("keydown", (e) => {
   }
 });
 
-// --- Anular un vale (borrado suave) — requiere PIN de administrador ----------
+// --- Anular un vale (borrado suave) — requiere confirmar con el PIN ----------
 // Si el vale usaba un folio real de Combusa, ese folio VUELVE al inventario
 // como "disponible": el vale de papel no se gastó, así que puede reasignarse.
 
@@ -2153,9 +2149,14 @@ async function anularVale(vale) {
   try {
     // Un solo lote: o se anula el vale Y se devuelve el folio, o no pasa nada.
     const batch = writeBatch(db);
+    // Quién anula: la cuenta abierta (las reglas lo comprueban con el token).
+    const operador = operadorActual();
+    if (!operador) throw new Error("No se reconoce la cuenta con la que entraste.");
     batch.update(doc(db, COLLECTION, id), {
       anulado: true,
       anuladoEn: serverTimestamp(),
+      anuladoPor: operador.nombre,
+      anuladoPorUid: operador.uid,
     });
     if (devolver) batch.update(inventarioDocRef(folio), camposDevolucion(id));
 
@@ -2222,59 +2223,6 @@ tabButtons.forEach((btn) => {
     if (target === "inventario") renderInventarioAdmin();
   });
 });
-
-// ===========================================================================
-//  Datos derivados (autocompletado)
-// ===========================================================================
-function refreshDerived() {
-  registradoresDistintos = distinct(allVales.map((v) => v.registradoPor));
-}
-function distinct(arr) {
-  return [...new Set(arr.filter(Boolean))].sort((a, b) =>
-    a.localeCompare(b, "es", { sensitivity: "base" })
-  );
-}
-
-// ===========================================================================
-//  Autocompletado genérico
-// ===========================================================================
-function setupAutocomplete(input, listEl, getSource, onPick) {
-  function show() {
-    const q = input.value.trim().toLowerCase();
-    const source = getSource();
-    const matches = (q
-      ? source.filter((s) => s.toLowerCase().includes(q))
-      : source
-    ).slice(0, 8);
-
-    listEl.innerHTML = "";
-    if (matches.length === 0) {
-      listEl.hidden = true;
-      return;
-    }
-    for (const m of matches) {
-      const li = document.createElement("li");
-      li.textContent = m;
-      // mousedown (no click) para que dispare antes del blur del input
-      li.addEventListener("mousedown", (e) => {
-        e.preventDefault();
-        input.value = m;
-        listEl.hidden = true;
-        if (onPick) onPick();
-      });
-      listEl.appendChild(li);
-    }
-    listEl.hidden = false;
-  }
-  input.addEventListener("focus", show);
-  input.addEventListener("input", show);
-  input.addEventListener("blur", () => setTimeout(() => (listEl.hidden = true), 120));
-  input.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") listEl.hidden = true;
-  });
-}
-
-setupAutocomplete(registradoPorInput, registradoPorSug, () => registradoresDistintos);
 
 // ===========================================================================
 //  Filtros del historial (mes + nombre + categoría, en conjunto = AND)

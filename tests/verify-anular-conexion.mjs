@@ -290,6 +290,9 @@ console.log("\n== 2. anularVale no anula si no puede leer el inventario ==");
 
 const anularSrc = extraerFuncion(appCode, "async function anularVale(");
 
+// Cuenta ficticia con la que «se entró» (js/acceso.js → operadorActual()).
+const OPERADOR = { uid: "uidFicticioOperadorUno0000001", nombre: "Operador Uno Ficticio" };
+
 /* Evalúa la anularVale REAL con todo simulado, y DEVUELVE lo que escribió.
    `escenario` decide qué hace la comprobación del folio y el commit. */
 function construirAnular(escenario) {
@@ -301,7 +304,7 @@ function construirAnular(escenario) {
     "requestAdminPin", "comprobarAntesDeAnular", "writeBatch", "doc", "serverTimestamp",
     "inventarioDocRef", "camposDevolucion", "commitConTiempo", "refrescarInventario",
     "showToast", "loadVales", "formatFolio", "alert", "db", "COLLECTION", "console", "folioDe",
-    "mensajeError",
+    "mensajeError", "operadorActual",
     `${anularSrc}; return anularVale;`
   );
   const anularVale = fabrica(
@@ -334,7 +337,8 @@ function construirAnular(escenario) {
     (f) => String(f),
     (m) => registro.alertas.push(m),
     {}, "vales",
-    { error: () => {}, warn: () => {}, log: () => {} }, folioDe, mensajeError
+    { error: () => {}, warn: () => {}, log: () => {} }, folioDe, mensajeError,
+    () => (escenario.sinCuenta ? null : OPERADOR)
   );
   return { anularVale, registro };
 }
@@ -366,10 +370,21 @@ await testAsync("camino normal: anula el vale y devuelve el folio en UN lote", a
   const vale = registro.updates.find((u) => u.ref.tipo === "vale");
   const folio = registro.updates.find((u) => u.ref.tipo === "inventario");
   assert.equal(vale.datos.anulado, true);
+  assert.equal(vale.datos.anuladoPor, OPERADOR.nombre, "quién anula sale de la cuenta");
+  assert.equal(vale.datos.anuladoPorUid, OPERADOR.uid);
+  assert.deepEqual(Object.keys(vale.datos).sort(), ["anulado", "anuladoEn", "anuladoPor", "anuladoPorUid"]);
   assert.equal(folio.datos.status, "disponible");
   assert.equal(folio.datos.devueltoPorVale, "v1", "las reglas exigen saber QUÉ vale devuelve el folio");
   assert.match(registro.toasts[0], /devuelto al inventario/);
   assert.deepEqual(registro.alertas, []);
+});
+
+await testAsync("sin cuenta reconocida: NI UNA escritura", async () => {
+  const { anularVale, registro } = construirAnular({ folioExiste: true, sinCuenta: true });
+  await anularVale({ id: "v1", nombre: "Fixture", folio: "117765" });
+  assert.equal(registro.commits, 0);
+  assert.deepEqual(registro.updates, []);
+  assert.equal(registro.alertas.length, 1);
 });
 
 await testAsync("vínculo no demostrable: mensaje claro y ninguna escritura", async () => {
@@ -573,6 +588,7 @@ function clienteParaRecarga() {
     const personaSelect = { value: '' }, carrito = new Map(), notasInput = { value: '' };
     const confirmModal = { hidden: true }, qrModal = { hidden: true }, adminPinModal = { hidden: true };
     const invProgress = { hidden: true };
+    const accesoOcupado = () => false;
     ${commitSrc}
     ${seguroSrc}
     return { commitConTiempo, isSafeToReload, revisar: (valor) => { revisando = valor; } };

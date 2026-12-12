@@ -112,7 +112,13 @@ if (!montajesCifrados().some((m) => dentroDe(destinoReal, m))) {
   fallar("El destino no está dentro de una imagen de disco CIFRADA y montada con escritura (hdiutil info).");
 }
 
-// --- 4. Credenciales (sólo producción; nunca se imprimen) ---------------------
+// --- 4. Credenciales (nunca se imprimen) ----------------------------------------
+// Emulador: desde F1 las reglas sólo dejan leer a los operadores, así que la
+// prueba pasa el token FICTICIO de uno en RESPALDO_TOKEN_EMULADOR. Producción
+// lee con la cuenta de gcloud (IAM), a la que no se aplican las reglas.
+const TOKEN_EMULADOR = process.env.RESPALDO_TOKEN_EMULADOR;
+if (TOKEN_EMULADOR && !EMULADOR) fallar("RESPALDO_TOKEN_EMULADOR sólo se admite con --emulador.");
+if (TOKEN_EMULADOR) cabeceras = { Authorization: `Bearer ${TOKEN_EMULADOR}` };
 if (PRODUCCION) {
   let token;
   try {

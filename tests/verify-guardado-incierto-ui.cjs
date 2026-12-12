@@ -6,6 +6,7 @@
 // Capturas en VALES_CAPTURAS (por omisión, docs/capturas-guardado-incierto).
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const assert = require('node:assert/strict');
+const acceso = require('./apoyo/acceso-falso.cjs'); // Auth falso + sesión ficticia
 const fs = require('node:fs');
 const path = require('node:path');
 const root = path.resolve(__dirname, '..');
@@ -13,7 +14,6 @@ const base = process.env.VALES_UI_URL || 'http://127.0.0.1:8792';
 const out = process.env.VALES_CAPTURAS || path.join(root, 'docs/capturas-guardado-incierto');
 const config = `
 export const firebaseConfig = { projectId: 'demo-guardado-incierto' };
-export const ACCESS_PIN = '0000', ADMIN_PIN = '0000';
 export const COLLECTION = 'vales', INVENTARIO_COLLECTION = 'inventario';
 export const CATEGORIAS = ['Empleado','Familia','Socio'];
 export const MONTOS = [200,300,500,1000], INVENTARIO_MONTOS = MONTOS;
@@ -62,7 +62,7 @@ export function writeBatch(){
   };
 }
 export function updateDoc(){throw new Error('updateDoc inesperado en esta prueba')}
-`;
+` + acceso.AUTH_FALSO;
 const MSG_TARDA = /El guardado está tardando más de lo normal y sigue en curso/;
 (async()=>{
   fs.mkdirSync(out,{recursive:true});
@@ -71,7 +71,8 @@ const MSG_TARDA = /El guardado está tardando más de lo normal y sigue en curso
   try {
     for(const width of [360,430]) {
       const context=await browser.newContext({viewport:{width,height:900},isMobile:true,hasTouch:true,deviceScaleFactor:1});
-      await context.addInitScript(()=>{sessionStorage.setItem('vales_unlocked','1');Object.assign(window,{__counts:0,__reads:0,__commits:[],__docReads:[],__valesServidor:{}});});
+      await context.addInitScript(acceso.sesionAbierta());
+      await context.addInitScript(()=>{Object.assign(window,{__counts:0,__reads:0,__commits:[],__docReads:[],__valesServidor:{}});});
       const page=await context.newPage();
       const errors=[];page.on('pageerror',e=>errors.push(e.message));
       await context.route('**/*', async route=>{
@@ -87,7 +88,7 @@ const MSG_TARDA = /El guardado está tardando más de lo normal y sigue en curso
           return route.fulfill({contentType:'application/javascript',body:corto});
         }
         if(url.pathname==='/') {
-          const html=fs.readFileSync(path.join(root,'index.html'),'utf8').replace(/(id="registradoPor"[^>]*value=")[^"]*/, '$1Operador de prueba');
+          const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
           return route.fulfill({contentType:'text/html',body:html});
         }
         return route.continue();

@@ -11,8 +11,10 @@
 //  toca producción ni pide credenciales. Sin dependencias: se habla con el
 //  emulador por su API REST, que evalúa las reglas igual que con el SDK.
 //
-//    · Peticiones SIN cabecera Authorization  → pasan por firestore.rules
-//      (es exactamente lo que hace la app, que no usa Firebase Auth).
+//    · Peticiones con el token FICTICIO del operador 1 (tests/apoyo/
+//      identidad.mjs) → pasan por firestore.rules como las de la app con F1.
+//      Se carga el texto exacto de firestore.rules con UID ficticios en
+//      operadores(); la matriz de identidades está en verify-reglas-acceso.mjs.
 //    · Authorization: Bearer owner            → se saltan las reglas. Sólo se
 //      usa para SEMBRAR datos y para LEER el estado final.
 //
@@ -27,6 +29,7 @@
 // ============================================================================
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { OP1, cabeceraDe, cargarReglas, reglasDePrueba } from "./apoyo/identidad.mjs";
 
 const HOST = process.env.FIRESTORE_EMULATOR_HOST;
 if (!HOST) {
@@ -49,6 +52,11 @@ const DOCS = `${DB}/documents`;
 const API = `http://${HOST}/v1/${DOCS}`;
 const OWNER = { Authorization: "Bearer owner" };
 const REGLAS_HEAD = process.env.VALES_RULES_BASELINE === "head";
+// Con las reglas de F1 cada escritura de la app lleva la cuenta del operador
+// y su autoría. Los modos de comparación (HEAD anterior y presupuesto) usan
+// otras reglas, sin cuentas, y se quedan como estaban.
+const AUTENTICADO = !REGLAS_HEAD && process.env.VALES_RULES_BASELINE !== "presupuesto";
+const OPERADOR = AUTENTICADO ? cabeceraDe({ ...OP1, proyecto: PROJECT }) : {};
 
 // --- Codificación de valores de Firestore (REST) ----------------------------
 function enc(v) {
@@ -73,6 +81,7 @@ const AHORA = { setToServerValue: "REQUEST_TIME" };
 // --- Escrituras tal y como las manda la app ---------------------------------
 // Vale nuevo (doSave): set() con createdAt = serverTimestamp().
 function wCrearVale(id, datos) {
+  if (AUTENTICADO) datos = { ...datos, registradoPor: OP1.nombre, registradoPorUid: OP1.uid };
   return {
     update: { name: name("vales", id), fields: fields(REGLAS_HEAD ? datos : { esquema: 2, ...datos }) },
     updateTransforms: [{ fieldPath: "createdAt", ...AHORA }],
@@ -91,9 +100,10 @@ function wAsignar(folio, nombre, batchId, valeId) {
 }
 // Anulación (anularVale): update() de anulado + anuladoEn.
 function wAnular(id) {
+  const datos = AUTENTICADO ? { anulado: true, anuladoPor: OP1.nombre, anuladoPorUid: OP1.uid } : { anulado: true };
   return {
-    update: { name: name("vales", id), fields: fields({ anulado: true }) },
-    updateMask: { fieldPaths: ["anulado"] },
+    update: { name: name("vales", id), fields: fields(datos) },
+    updateMask: { fieldPaths: Object.keys(datos) },
     updateTransforms: [{ fieldPath: "anuladoEn", ...AHORA }],
     currentDocument: { exists: true },
   };
@@ -122,8 +132,8 @@ async function commit(writes, headers = {}) {
   const body = await res.json().catch(() => ({}));
   return { ok: res.ok, status: res.status, code: body.error && body.error.status, body };
 }
-// Lote enviado como lo envía la app: SIN credenciales ⇒ pasa por las reglas.
-const comoApp = (writes) => commit(writes);
+// Lote enviado como lo envía la app: con la cuenta del operador ⇒ pasa por las reglas.
+const comoApp = (writes) => commit(writes, OPERADOR);
 
 async function leer(col, id) {
   const res = await fetch(`${API}/${col}/${id}`, { headers: OWNER });
@@ -276,6 +286,9 @@ if (process.env.VALES_RULES_BASELINE === "head") {
   console.log(`\n✅ ${n} comprobaciones de compatibilidad con reglas HEAD OK\n`);
   process.exit(0);
 }
+
+// Reglas de F1 con UID ficticios en operadores() (el resto del texto, exacto).
+if (AUTENTICADO) await cargarReglas(HOST, PROJECT, reglasDePrueba());
 
 // ---------------------------------------------------------------------------
 console.log("== Registro y asignación ==");

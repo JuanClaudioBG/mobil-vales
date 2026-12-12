@@ -17,12 +17,16 @@
 //    a) el QR se abre antes de que termine loadVales() (lectura lenta);
 //    b) isSafeToReload() es false con el modal del QR abierto, y una versión
 //       nueva no recarga la página encima de él;
-//    c) con sessionStorage que lanza, el módulo carga y pide el PIN;
+//    c) con sessionStorage que lanza, el módulo carga, no lee nada hasta que
+//       js/acceso.js da paso (alEntrar) y después funciona;
 //    d) dos loadVales() cruzadas: gana la más reciente aunque la vieja
 //       responda después.
 //
+//  js/acceso.js (cuenta y PIN local) importa Firebase Auth por URL y aquí se
+//  sustituye por un doble: lo suyo se prueba en tests/verify-acceso-ui.cjs.
+//
 //  No toca la red ni Firestore: ninguna lectura sale de este proceso. Nombres,
-//  folios y PIN son ficticios.
+//  folios, cuentas y PIN son ficticios.
 // ============================================================================
 import fs from "node:fs";
 import assert from "node:assert/strict";
@@ -225,10 +229,9 @@ const ACCESO_LANZA = Symbol("el acceso a sessionStorage lanza");
 
 // --- Datos ficticios ----------------------------------------------------------
 const PIN = "0000";
+const OPERADOR = { uid: "uidFicticioOperadorUno0000001", nombre: "Operador Uno Ficticio" };
 const CONFIG = {
   firebaseConfig: { projectId: "demo-vales" },
-  ACCESS_PIN: PIN,
-  ADMIN_PIN: "1111",
   COLLECTION: "vales",
   CATEGORIAS: ["Empleado", "Familia", "Socio"],
   MONTOS: [200, 300, 500, 1000],
@@ -287,7 +290,10 @@ function cargarApp({ almacenamiento = almacenamientoNormal(), versiones = ["prue
     return nodo;
   };
   const lecturas = [];
-  const reg = { inventarioIniciado: 0, recargas: 0, intervalos: [], qrAbiertoAlLeer: [] };
+  const reg = {
+    inventarioIniciado: 0, recargas: 0, intervalos: [], qrAbiertoAlLeer: [],
+    acceso: null, rechazos: 0, accesoOcupado: false, pinesComprobados: [],
+  };
   const temporizador = (fn, ms, ...resto) => {
     const t = setTimeout(fn, ms, ...resto);
     t.unref?.(); // el toast y demás adornos no retienen el proceso
@@ -337,6 +343,17 @@ function cargarApp({ almacenamiento = almacenamientoNormal(), versiones = ["prue
     refrescarExistencias: () => {},
     marcarAsignadosLocal: () => {},
     formatFolio: (folio) => String(folio),
+
+    // js/acceso.js simulado (importa Firebase Auth por URL). Se guarda lo que
+    // app.js le pasa: la prueba decide CUÁNDO se entra llamando a alEntrar().
+    iniciarAcceso: (opciones) => { reg.acceso = opciones; },
+    operadorActual: () => OPERADOR,
+    verificarPinLocal: async (valor) => {
+      reg.pinesComprobados.push(valor);
+      return valor === PIN ? { ok: true, mensaje: "" } : { ok: false, mensaje: "PIN incorrecto." };
+    },
+    accesoRechazado: () => { reg.rechazos++; },
+    accesoOcupado: () => reg.accesoOcupado,
 
     // Navegador.
     document: documento,
@@ -393,11 +410,19 @@ function cargarApp({ almacenamiento = almacenamientoNormal(), versiones = ["prue
   return { app: ctx, el, leer, estado, lecturas, reg, documento, almacenamiento };
 }
 
-/* App ya dentro (PIN puesto) y con la carga inicial resuelta sin vales. */
+/* Lo que hace js/acceso.js cuando hay cuenta, nombre y PIN: quitar su
+   pantalla, enseñar la app y llamar UNA vez a alEntrar(). */
+function entrar(c) {
+  assert.ok(c.reg.acceso, "app.js llamó a iniciarAcceso()");
+  c.el("pin-screen").hidden = true;
+  c.el("app-screen").hidden = false;
+  c.reg.acceso.alEntrar(OPERADOR);
+}
+
+/* App ya dentro (cuenta y PIN) y con la carga inicial resuelta sin vales. */
 async function appEnUso(opciones) {
   const c = cargarApp(opciones);
-  c.el("pin-input").value = PIN;
-  await c.el("pin-form").disparar("submit");
+  entrar(c);
   assert.equal(c.lecturas.length, 1, "entrar lanza la carga inicial");
   c.lecturas[0].resolve(instantanea());
   await hasta(() => !c.estado().cargando, "la carga inicial");
@@ -531,32 +556,26 @@ await test("una versión nueva NO recarga encima del QR; recarga sola al cerrarl
 });
 
 // ============================================================================
-console.log("\n== c) sessionStorage que lanza: el módulo carga y pide el PIN ==");
+console.log("\n== c) sessionStorage que lanza: el módulo carga y espera al acceso ==");
 // ============================================================================
 
 for (const [caso, crear] of [
   ["el acceso a sessionStorage lanza (cookies bloqueadas)", () => ACCESO_LANZA],
   ["getItem/setItem lanzan (modo privado antiguo)", almacenamientoQueLanza],
+  ["almacenamiento normal", () => almacenamientoNormal()],
 ]) {
-  await test(`${caso}: el módulo termina de cargar y muestra el PIN`, () => {
+  await test(`${caso}: el módulo termina de cargar y no lee nada antes de entrar`, () => {
     const c = cargarApp({ almacenamiento: crear() }); // lanzaría aquí si la evaluación se cortara
     assert.ok(cargaCompleta(c), "el módulo se evaluó hasta la última línea");
-    assert.ok(pinALaVista(c), "pide el PIN");
-    assert.equal(c.lecturas.length, 0, "sin PIN no se lee nada");
+    assert.ok(pinALaVista(c), "la pantalla de acceso sigue a la vista");
+    assert.ok(c.reg.acceso && typeof c.reg.acceso.alEntrar === "function", "se delegó el acceso en js/acceso.js");
+    assert.equal(c.lecturas.length, 0, "sin cuenta ni PIN no se lee nada");
     assert.equal(c.reg.inventarioIniciado, 0);
   });
 
-  await test(`${caso}: con el PIN correcto se entra y la app funciona`, async () => {
+  await test(`${caso}: al dar paso el acceso, la app carga y funciona`, async () => {
     const c = cargarApp({ almacenamiento: crear() });
-    c.el("pin-input").value = "9999";
-    await c.el("pin-form").disparar("submit");
-    assert.ok(pinALaVista(c), "un PIN incorrecto no entra");
-    assert.equal(c.el("pin-error").hidden, false);
-
-    c.el("pin-input").value = PIN;
-    await c.el("pin-form").disparar("submit"); // unlock() no debe lanzar al guardar
-    assert.equal(c.el("pin-screen").hidden, true);
-    assert.equal(c.el("app-screen").hidden, false);
+    entrar(c);
     assert.equal(c.reg.inventarioIniciado, 1, "el inventario se conecta");
     assert.equal(c.lecturas.length, 1, "y se cargan los vales");
     c.lecturas[0].resolve(instantanea(vale("1", 15)));
@@ -564,48 +583,59 @@ for (const [caso, crear] of [
     assert.deepEqual(c.estado().vales, ["1"]);
     assert.equal(c.estado().error, false);
   });
-
-  await test(`${caso}: se pide el PIN en CADA carga`, async () => {
-    const almacenamiento = crear();
-    const primera = cargarApp({ almacenamiento });
-    primera.el("pin-input").value = PIN;
-    await primera.el("pin-form").disparar("submit");
-    assert.equal(primera.el("app-screen").hidden, false);
-    const segunda = cargarApp({ almacenamiento }); // «recargar la página»
-    assert.ok(pinALaVista(segunda));
-    assert.equal(segunda.lecturas.length, 0);
-  });
 }
 
-await test("con almacenamiento normal nada cambia: entrar lo recuerda y la siguiente carga no pide PIN", async () => {
-  const almacenamiento = almacenamientoNormal();
-  const primera = cargarApp({ almacenamiento });
-  assert.ok(pinALaVista(primera));
-  primera.el("pin-input").value = PIN;
-  await primera.el("pin-form").disparar("submit");
-  assert.equal(almacenamiento.datos.get("vales_unlocked"), "1");
-
-  // La segunda carga entra sola: unlock() y loadVales() corren DURANTE la
-  // evaluación del módulo, antes de llegar a la línea donde se define
-  // loadVales. Si el contador de solicitudes se declarase allí, esto lanzaría.
-  const segunda = cargarApp({ almacenamiento });
-  assert.ok(cargaCompleta(segunda));
-  assert.equal(segunda.el("pin-screen").hidden, true);
-  assert.equal(segunda.el("app-screen").hidden, false);
-  assert.equal(segunda.lecturas.length, 1);
-  assert.equal(segunda.reg.inventarioIniciado, 1);
-});
-
-await test("ya no queda ningún acceso a sessionStorage sin try/catch", () => {
-  // Todos los usos viven en funciones que los envuelven.
+await test("app.js ya no tiene PIN propio: ni compara con config ni guarda un desbloqueo", () => {
+  assert.doesNotMatch(appCode, /ACCESS_PIN|ADMIN_PIN|vales_unlocked/);
+  assert.doesNotMatch(appCode, /localStorage/);
+  // El único sessionStorage que queda es el sello de recarga.
   const usos = [...appCode.matchAll(/sessionStorage\./g)].map((m) => m.index);
-  assert.equal(usos.length, 4, "se esperaban 4 usos (desbloqueo y sello de recarga)");
+  assert.equal(usos.length, 2, "se esperaban 2 usos (sello de recarga)");
   for (const i of usos) {
     const antes = appCode.slice(0, i);
     const tryAbierto = antes.lastIndexOf("try {");
     assert.ok(tryAbierto > antes.lastIndexOf("catch ("), "uso de sessionStorage fuera de un try");
     assert.ok(tryAbierto > antes.lastIndexOf("\nfunction "), "el try es el de su propia función");
   }
+});
+
+await test("js/acceso.js: todo acceso a sessionStorage y localStorage va dentro de try", () => {
+  const acceso = soloCodigo(fs.readFileSync("js/acceso.js", "utf8"));
+  const usos = [...acceso.matchAll(/(sessionStorage|localStorage)\b/g)].map((m) => m.index);
+  assert.ok(usos.length >= 4, "se esperaban los usos de leerSesion/escribirSesion/almacenLocal");
+  for (const i of usos) {
+    const antes = acceso.slice(0, i);
+    const tryAbierto = antes.lastIndexOf("try {");
+    assert.ok(tryAbierto > antes.lastIndexOf("catch ("), "uso de almacenamiento fuera de un try");
+    assert.ok(tryAbierto > antes.lastIndexOf("\nfunction "), "el try es el de su propia función");
+  }
+});
+
+await test("una lectura rechazada por las reglas cierra la sesión en vez de pintar un error", async () => {
+  const c = cargarApp();
+  entrar(c);
+  const denegado = () => Object.assign(new Error("Missing or insufficient permissions."), { code: "permission-denied" });
+  c.lecturas[0].reject(denegado());
+  // withRetry() reintenta una vez cualquier lectura (también ésta): es inocuo.
+  await hasta(() => c.lecturas.length === 2, "el reintento de lectura");
+  c.lecturas[1].reject(denegado());
+  await hasta(() => c.reg.rechazos === 1, "accesoRechazado()");
+  assert.equal(c.estado().error, false, "no se queda la app abierta con un error rojo");
+  assert.equal(c.lecturas.length, 2, "sin más lecturas tras el rechazo");
+});
+
+await test("con una entrada de cuenta en curso no se recarga por versión nueva", async () => {
+  const c = cargarApp();
+  assert.equal(c.app.isSafeToReload(), true);
+  c.reg.accesoOcupado = true;
+  assert.equal(c.app.isSafeToReload(), false);
+});
+
+await test("«Registrado por» y su UID salen de la cuenta, no de un campo", () => {
+  assert.match(appCode, /const operador = operadorActual\(\);[\s\S]{0,300}registradoPor: operador \? operador\.nombre : ""/);
+  assert.match(appCode, /registradoPorUid: operador \? operador\.uid : ""/);
+  assert.match(appCode, /registradoPorUid: base\.registradoPorUid/);
+  assert.doesNotMatch(appCode, /registradoPorInput|setupAutocomplete/);
 });
 
 // ============================================================================

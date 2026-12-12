@@ -23,29 +23,85 @@
       <span class="update-banner-text">🔄 Actualización disponible — se aplicará cuando termines</span>
     </div>
 
-    <!-- Pantalla de PIN ------------------------------------------------->
-    <section id="pin-screen" class="pin-screen">
-      <form id="pin-form" class="pin-card">
+    <!-- Acceso: cuenta + PIN local (js/acceso.js) ------------------------>
+    <!-- Al abrir la app es la pantalla completa; con la app ya cargada se
+         convierte en el BLOQUEO, una capa opaca encima que no descarta nada. -->
+    <section id="pin-screen" class="pin-screen" aria-live="polite">
+      <div class="pin-card">
         <h1>⛽ Vales</h1>
-        <p>Ingresa el PIN de acceso</p>
-        <input
-          id="pin-input"
-          type="password"
-          inputmode="numeric"
-          autocomplete="off"
-          placeholder="••••"
-          maxlength="12"
-          autofocus
-        />
-        <p id="pin-error" class="error" hidden>PIN incorrecto</p>
-        <button type="submit">Entrar</button>
-      </form>
+        <p id="acceso-mensaje" class="acceso-mensaje" role="status" hidden></p>
+
+        <p id="acceso-cargando" class="acceso-cargando">Comprobando la sesión…</p>
+
+        <form id="login-form" class="acceso-form" hidden>
+          <p>Entra con tu cuenta</p>
+          <label class="acceso-campo">
+            Correo
+            <input id="login-email" type="email" autocomplete="username" inputmode="email" autocapitalize="off" spellcheck="false" required />
+          </label>
+          <label class="acceso-campo">
+            Contraseña
+            <input id="login-password" type="password" autocomplete="current-password" required />
+          </label>
+          <p id="login-error" class="error" hidden></p>
+          <button type="submit" id="login-entrar">Entrar</button>
+          <button type="button" id="login-olvide" class="link-btn">¿Olvidaste tu contraseña?</button>
+        </form>
+
+        <form id="nombre-form" class="acceso-form" hidden>
+          <p>¿Con qué nombre quieres aparecer en los registros?</p>
+          <label class="acceso-campo">
+            Tu nombre
+            <input id="nombre-input" type="text" autocomplete="name" maxlength="60" required />
+          </label>
+          <p class="acceso-nota">Se guarda en tu cuenta y aparece como «Registrado por».</p>
+          <p id="nombre-error" class="error" hidden></p>
+          <button type="submit" id="nombre-guardar">Continuar</button>
+        </form>
+
+        <form id="pin-nuevo-form" class="acceso-form" hidden>
+          <p>Crea el PIN de 4 dígitos de este teléfono</p>
+          <label class="acceso-campo">
+            PIN nuevo
+            <input id="pin-nuevo" class="pin-digitos" type="password" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="4" placeholder="••••" required />
+          </label>
+          <label class="acceso-campo">
+            Repítelo
+            <input id="pin-nuevo-2" class="pin-digitos" type="password" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="4" placeholder="••••" required />
+          </label>
+          <p class="acceso-nota">Lo pedirá al abrir la app y para anular, aprobar o importar. No uses el código de tu teléfono.</p>
+          <p id="pin-nuevo-error" class="error" hidden></p>
+          <button type="submit">Guardar PIN</button>
+        </form>
+
+        <form id="pin-form" class="acceso-form" hidden>
+          <p id="pin-saludo">Hola</p>
+          <p>Ingresa tu PIN</p>
+          <input
+            id="pin-input"
+            class="pin-digitos"
+            type="password"
+            inputmode="numeric"
+            pattern="[0-9]*"
+            autocomplete="off"
+            placeholder="••••"
+            maxlength="4"
+            aria-label="PIN"
+          />
+          <p id="pin-error" class="error" hidden></p>
+          <button type="submit" id="pin-entrar">Entrar</button>
+          <button type="button" id="pin-olvide" class="link-btn">Olvidé mi PIN</button>
+        </form>
+      </div>
     </section>
 
     <!-- Pantalla principal ---------------------------------------------->
     <main id="app-screen" class="app-screen" hidden>
       <header class="topbar">
-        <h1>⛽ Vales</h1>
+        <div class="topbar-titulo">
+          <h1>⛽ Vales</h1>
+          <button type="button" id="btn-bloquear" class="btn-bloquear" aria-label="Bloquear la app" title="Bloquear">🔒</button>
+        </div>
         <nav class="tabs">
           <button type="button" class="tab active" data-view="registro">Registro</button>
           <button type="button" class="tab" data-view="dashboard"><span class="tab-icon" aria-hidden="true">📊</span> Dashboard</button>
@@ -80,11 +136,10 @@
               </select>
             </label>
           </div>
-          <label class="autocomplete">
-            Registrado por
-            <input id="registradoPor" type="text" maxlength="100" autocomplete="off" value="Juan Claudio Belloc" required />
-            <ul id="registradoPor-sugerencias" class="suggestions" hidden></ul>
-          </label>
+          <!-- Sale de la cuenta con la que se entró; no se teclea. -->
+          <p class="registrado-por">
+            Registrado por <strong id="registradoPor" data-operador-nombre>—</strong>
+          </p>
           <div class="fecha-field" id="fecha-field">
             <label class="switch-row">
               <span class="switch">
@@ -292,6 +347,13 @@
 
       <!-- ============ VISTA: ADMIN ============ -->
       <section id="view-admin" class="view" hidden>
+        <div class="card sesion-card">
+          <div class="sesion-info">
+            <h2>Sesión en este teléfono</h2>
+            <p><strong data-operador-nombre>—</strong> <span id="sesion-correo" class="sesion-correo"></span></p>
+          </div>
+          <button type="button" id="btn-cerrar-sesion" class="btn-secondary">Cerrar sesión</button>
+        </div>
         <div class="card">
           <div class="admin-head">
             <h2>Resumen por persona (histórico, sin anulados)</h2>
@@ -453,18 +515,20 @@
         </div>
       </div>
 
-      <!-- Modal de PIN de administrador (acciones sensibles) ----------->
+      <!-- Confirmación con el PIN local (anular, aprobar, importar) ------>
       <div id="admin-pin-modal" class="modal" hidden>
         <div class="modal-card modal-card--sm">
-          <h2>PIN de administrador</h2>
+          <h2>Confirma con tu PIN</h2>
           <p id="admin-pin-action" class="modal-sub"></p>
           <input
             id="admin-pin-input"
             type="password"
             inputmode="numeric"
+            pattern="[0-9]*"
             autocomplete="off"
             placeholder="••••"
-            maxlength="12"
+            maxlength="4"
+            aria-label="PIN"
           />
           <p id="admin-pin-error" class="error" hidden>PIN incorrecto</p>
           <div class="modal-actions">

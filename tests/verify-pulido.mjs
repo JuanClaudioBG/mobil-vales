@@ -80,6 +80,7 @@ function construirAnular(escenario = {}) {
     "requestAdminPin", "comprobarAntesDeAnular", "writeBatch", "commitConTiempo", "doc", "db",
     "COLLECTION", "serverTimestamp", "inventarioDocRef", "camposDevolucion", "refrescarInventario",
     "showToast", "loadVales", "alert", "mensajeError", "folioDe", "formatFolio", "console",
+    "operadorActual",
     `${anularSrc}\n${candadoSrc}\nreturn { anularUnaVez, enCurso: () => [...anulacionesEnCurso] };`
   );
   const api = fabrica(
@@ -99,7 +100,8 @@ function construirAnular(escenario = {}) {
     (folio) => ({ folio }), (id) => ({ status: "disponible", de: id }),
     async () => {}, (m) => reg.toasts.push(m), async () => { reg.cargas++; },
     (m) => reg.alertas.push(m), (err, accion) => `No se pudo ${accion}.`,
-    (v) => v.folio || "", (f) => f, { error() {} }
+    (v) => v.folio || "", (f) => f, { error() {} },
+    () => ({ uid: "uidFicticioOperadorUno0000001", nombre: "Operador Uno Ficticio" })
   );
   return { ...api, pin, reg };
 }

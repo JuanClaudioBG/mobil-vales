@@ -12,6 +12,7 @@
 // carpeta temporal del sistema: no se guardan en docs/).
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const assert = require('node:assert/strict');
+const acceso = require('./apoyo/acceso-falso.cjs'); // Auth falso + sesión ficticia
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -27,7 +28,6 @@ const NOMBRES = {
 };
 const config = `
 export const firebaseConfig = { projectId: 'demo-dashboard-movil' };
-export const ACCESS_PIN = '0000', ADMIN_PIN = '0000';
 export const COLLECTION = 'vales', INVENTARIO_COLLECTION = 'inventario';
 export const CATEGORIAS = ['Empleado','Familia','Socio'];
 export const MONTOS = [200,300,500,1000], INVENTARIO_MONTOS = MONTOS;
@@ -72,7 +72,7 @@ export async function getDocsFromServer(q){return {docs:rows(q).map(d=>({id:d.id
 export async function getDocFromServer(ref){return {exists:()=>true,data:()=>({vencimiento:'2099-12-31'})}}
 export function writeBatch(){window.__writes++;throw new Error('Escrituras prohibidas en esta prueba de interfaz')}
 export function updateDoc(){window.__writes++;throw new Error('Escrituras prohibidas en esta prueba de interfaz')}
-`;
+` + acceso.AUTH_FALSO;
 const n = (k) => NOMBRES[k];
 const monthKey = (atras) => { const h = new Date(); const d = new Date(h.getFullYear(), h.getMonth() - atras, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
 // Ranking esperado del mes en curso (importe desc → vales desc → nombre).
@@ -94,7 +94,7 @@ const DELTA_CLASE = { '↑': 'stat-trend--up', '↓': 'stat-trend--down', '=': '
     for (const width of [360, 430, 1024]) {
       const mobile = width < 600;
       const context = await browser.newContext({ viewport: { width, height: 900 }, isMobile: mobile, hasTouch: mobile, deviceScaleFactor: mobile ? 2 : 1 });
-      await context.addInitScript(() => { sessionStorage.setItem('vales_unlocked', '1'); window.__writes = 0; });
+      await context.addInitScript(() => { window.__writes = 0; });
       // «Hoy» = día 28 del mes en curso (el reloj sigue corriendo): la
       // comparación del mes en curso usa los MISMOS días del mes anterior, y
       // con el 28 entran todos los vales sembrados (hasta el día 20), así el
@@ -105,6 +105,9 @@ const DELTA_CLASE = { '↑': 'stat-trend--up', '↓': 'stat-trend--down', '=': '
         class F extends Real { constructor(...a) { super(...(a.length ? a : [Real.now() + delta])); } static now() { return Real.now() + delta; } }
         window.Date = F;
       });
+      // DESPUÉS del reloj: la marca de «desbloqueado hace un momento» se
+      // sella con la misma hora que verá la app.
+      await context.addInitScript(acceso.sesionAbierta());
       const page = await context.newPage();
       const errors = []; page.on('pageerror', (e) => errors.push(e.message));
       await context.route('**/*', async (route) => {

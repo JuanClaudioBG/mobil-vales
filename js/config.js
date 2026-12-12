@@ -18,19 +18,22 @@ export const firebaseConfig = {
 };
 
 // ============================================================================
-//  2) PIN DE ACCESO  (control de acceso del lado del cliente)
+//  2) ACCESO
 //
-//  ⚠️  ADVERTENCIA DE SEGURIDAD
-//  Este PIN sólo oculta la interfaz. NO protege los datos: cualquiera que abra
-//  las herramientas de desarrollador del navegador puede leer este archivo y
-//  también puede acceder a Firestore directamente. Úsalo únicamente porque el
-//  equipo es de confianza y los datos no son sensibles.
+//  Quién puede leer y escribir lo deciden Firebase Authentication (una cuenta
+//  de correo y contraseña por operador) y las reglas de Firestore
+//  (firestore.rules → operadores()). El PIN de 4 dígitos es LOCAL de cada
+//  teléfono: lo crea cada operador al dar de alta su teléfono y sólo se guarda
+//  como derivación PBKDF2 (js/pin-local.js). Aquí no hay PIN, contraseñas ni
+//  correos.
+//
+//  ACCESS_PIN y ADMIN_PIN quedan en null A PROPÓSITO: un app.js antiguo que
+//  siga en la caché del teléfono importa estos nombres; con null sigue
+//  cargando pero ningún PIN lo desbloquea, y la versión nueva lo reemplaza.
+//  No borrarlos hasta que ningún teléfono pueda tener esa versión en caché.
 // ============================================================================
-export const ACCESS_PIN = "2026";
-
-// PIN de administrador para acciones sensibles (p. ej. Anular).
-// ⚠️ Mismo modelo de seguridad que ACCESS_PIN: es sólo del lado del cliente.
-export const ADMIN_PIN = "7001";
+export const ACCESS_PIN = null;
+export const ADMIN_PIN = null;
 
 // Nombre de la colección en Firestore.
 export const COLLECTION = "vales";

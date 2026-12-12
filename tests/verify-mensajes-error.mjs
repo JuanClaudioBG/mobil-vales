@@ -132,7 +132,8 @@ test("los avisos de tiempo agotado / guardado incierto siguen EXACTAMENTE igual"
 });
 test("el error técnico completo sigue yendo a console.error", () => {
   const sitios = [
-    [app, /console\.error\("Error al cargar los vales:", err\);\s*showAppError\(mensajeError/],
+    // Entre medias, sólo el rechazo de las reglas (cuenta sin acceso) cierra la sesión.
+    [app, /console\.error\("Error al cargar los vales:", err\);\s*(?:\/\/[^\n]*\n\s*)*if \(err && err\.code === "permission-denied"\) \{\s*accesoRechazado\(\);\s*return;\s*\}\s*showAppError\(mensajeError/],
     [app, /console\.error\("\[vales\] no se pudo reabrir el vale:", err\);\s*alert\(mensajeError/],
     [app, /console\.error\("Error al comprobar el vale antes de anular:", err\);\s*alert\(mensajeError/],
     [app, /console\.error\("Error al anular:", commit\.err\);/],

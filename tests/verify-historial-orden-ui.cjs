@@ -8,6 +8,7 @@
 // ../capturas-archivo/historial-orden).
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const assert = require('node:assert/strict');
+const acceso = require('./apoyo/acceso-falso.cjs'); // Auth falso + sesión ficticia
 const fs = require('node:fs');
 const path = require('node:path');
 const root = path.resolve(__dirname, '..');
@@ -16,7 +17,6 @@ const out = process.env.VALES_CAPTURAS || path.resolve(root, '../capturas-archiv
 const width = 390;
 const config = `
 export const firebaseConfig = { projectId: 'demo-historial-orden' };
-export const ACCESS_PIN = '0000', ADMIN_PIN = '0000';
 export const COLLECTION = 'vales', INVENTARIO_COLLECTION = 'inventario';
 export const CATEGORIAS = ['Empleado','Familia','Socio'];
 export const MONTOS = [200,300,500,1000], INVENTARIO_MONTOS = MONTOS;
@@ -84,13 +84,14 @@ export async function getDocsFromServer(q){window.__reads++;return {docs:rows(q)
 export async function getDocFromServer(ref){window.__docReads.push(ref.col+'/'+ref.id);return {exists:()=>true,data:()=>({vencimiento:'2099-12-31',qrImageBase64:qrFicticio(ref.id)})}}
 export function writeBatch(){window.__writes++;throw new Error('Escrituras prohibidas en esta prueba de interfaz')}
 export function updateDoc(){window.__writes++;throw new Error('Escrituras prohibidas en esta prueba de interfaz')}
-`;
+` + acceso.AUTH_FALSO;
 (async()=>{
   fs.mkdirSync(out,{recursive:true});
   const browser = await chromium.launch({headless:true});
   try {
     const context=await browser.newContext({viewport:{width,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:2});
-    await context.addInitScript(()=>{sessionStorage.setItem('vales_unlocked','1');window.__reads=0;window.__counts=0;window.__writes=0;window.__docReads=[];window.__romperFecha=false;});
+    await context.addInitScript(acceso.sesionAbierta());
+    await context.addInitScript(()=>{window.__reads=0;window.__counts=0;window.__writes=0;window.__docReads=[];window.__romperFecha=false;});
     const page=await context.newPage();
     const errors=[];page.on('pageerror',e=>errors.push(e.message));
     const avisos=[];page.on('dialog',async d=>{avisos.push(d.message());await d.accept();});

@@ -12,12 +12,12 @@
 // No guarda capturas. La comprobación unitaria está en tests/verify-detalles.mjs.
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const assert = require('node:assert/strict');
+const acceso = require('./apoyo/acceso-falso.cjs'); // Auth falso + sesión ficticia
 const base = process.env.VALES_UI_URL || 'http://127.0.0.1:8792';
 const JSQR_URL = 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js';
 const AVISO_JSQR = 'No se pudo cargar jsQR desde la CDN. Revisa la conexión e inténtalo de nuevo.';
 const config = `
 export const firebaseConfig = { projectId: 'demo-detalles' };
-export const ACCESS_PIN = '0000', ADMIN_PIN = '0000';
 export const COLLECTION = 'vales', INVENTARIO_COLLECTION = 'inventario';
 export const CATEGORIAS = ['Empleado','Familia','Socio'];
 export const MONTOS = [200,300,500,1000], INVENTARIO_MONTOS = MONTOS;
@@ -51,7 +51,7 @@ export async function getDocsFromServer(q){return {docs:rows(q).map(d=>({id:d.id
 export async function getDocFromServer(ref){return {exists:()=>true,data:()=>({vencimiento:'2026-12-31',qrImageBase64:qrFicticio()})}}
 export function writeBatch(){window.__writes++;throw new Error('Escrituras prohibidas en esta prueba de interfaz')}
 export function updateDoc(){window.__writes++;throw new Error('Escrituras prohibidas en esta prueba de interfaz')}
-`;
+` + acceso.AUTH_FALSO;
 // PDF.js de mentira: una página con un vale (folio, monto, vencimiento y una
 // imagen). Lo justo para que el lector real de js/pdf-vales.js recorra su
 // camino completo y llegue a validar el QR con jsQR.
@@ -88,8 +88,8 @@ const excel = `export async function generarLibroExcel(){ throw window.__excelEr
   const browser = await chromium.launch({headless:true});
   try {
     const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:1});
+    await context.addInitScript(acceso.sesionAbierta());
     await context.addInitScript(()=>{
-      sessionStorage.setItem('vales_unlocked','1');
       window.__writes=0;window.__jsqrUsos=0;window.__compartido=null;
       // Web Share de mentira: guarda lo que la app iba a compartir.
       navigator.canShare=()=>true;

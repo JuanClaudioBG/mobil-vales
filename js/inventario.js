@@ -636,7 +636,9 @@ async function importarPdf(file) {
   }
 
   // 3) Guardar por lotes, informando del avance.
-  const importadoPor = (deps.getUsuario && deps.getUsuario()) || "Admin";
+  // Quién importa: la cuenta abierta (las reglas exigen su nombre y su UID).
+  const operador = deps.getOperador && deps.getOperador();
+  if (!operador) throw new Error("No se reconoce la cuenta con la que entraste. Cierra la app y vuelve a abrirla.");
   let guardados = 0;
   for (let i = 0; i < nuevos.length; i += CHUNK_SIZE) {
     const lote = nuevos.slice(i, i + CHUNK_SIZE);
@@ -653,7 +655,8 @@ async function importarPdf(file) {
         asignadoEn: null,
         batchId: null,
         importadoEn: serverTimestamp(),
-        importadoPor,
+        importadoPor: operador.nombre,
+        importadoPorUid: operador.uid,
       };
       if (requiereRevision) {
         docData.decodeError = true;
@@ -925,7 +928,14 @@ async function onTableClick(event) {
   try {
     // Los metadatos de decodificación se conservan como evidencia; aprobar
     // sólo habilita el vale para entrar al pool de asignación.
-    await updateDoc(inventarioDocRef(folio), { status: "disponible" });
+    // Queda constancia de quién aprobó (las reglas lo comprueban con el token).
+    const operador = deps.getOperador && deps.getOperador();
+    if (!operador) throw new Error("No se reconoce la cuenta con la que entraste.");
+    await updateDoc(inventarioDocRef(folio), {
+      status: "disponible",
+      aprobadoPor: operador.nombre,
+      aprobadoPorUid: operador.uid,
+    });
     todosCargados = false;
     await Promise.all([cargarTodos(true), refreshStock()]);
     renderInventario();

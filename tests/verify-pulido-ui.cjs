@@ -11,6 +11,7 @@
 // No guarda capturas. La comprobación unitaria está en tests/verify-pulido.mjs.
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const assert = require('node:assert/strict');
+const acceso = require('./apoyo/acceso-falso.cjs'); // Auth falso + sesión ficticia
 const fs = require('node:fs');
 const path = require('node:path');
 const root = path.resolve(__dirname, '..');
@@ -18,7 +19,6 @@ const base = process.env.VALES_UI_URL || 'http://127.0.0.1:8792';
 const AVISO_VACIO = 'No hay vales en inventario. Importa el PDF en la pestaña Inventario.';
 const config = `
 export const firebaseConfig = { projectId: 'demo-pulido' };
-export const ACCESS_PIN = '0000', ADMIN_PIN = '0000';
 export const COLLECTION = 'vales', INVENTARIO_COLLECTION = 'inventario';
 export const CATEGORIAS = ['Empleado','Familia','Socio'];
 export const MONTOS = [200,300,500,1000], INVENTARIO_MONTOS = MONTOS;
@@ -66,15 +66,15 @@ export function writeBatch(){
   };
 }
 export function updateDoc(){throw new Error('updateDoc no se usa en esta prueba')}
-`;
+` + acceso.AUTH_FALSO;
 // Generador de Excel de mentira: siempre falla, con un texto distinto cada vez.
 // Es la forma de provocar toasts seguidos desde la interfaz.
 const excel = `let n=0; export async function generarLibroExcel(){ throw new Error('fallo ficticio ' + (++n)); }`;
 
 async function abrir(browser, { sinInventario }) {
   const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:1});
+  await context.addInitScript(acceso.sesionAbierta());
   await context.addInitScript((vacio)=>{
-    sessionStorage.setItem('vales_unlocked','1');
     window.__sinInventario=vacio;window.__counts=0;window.__lotes=0;window.__commits=0;window.__commitFalla=false;window.__pines=[];
     // Cada vez que la app pide un PIN escribe la acción en #admin-pin-action.
     addEventListener('DOMContentLoaded',()=>{
@@ -94,7 +94,7 @@ async function abrir(browser, { sinInventario }) {
     if(url.pathname==='/js/config.js')return route.fulfill({contentType:'application/javascript',body:config});
     if(url.pathname==='/js/excel-export.js')return route.fulfill({contentType:'application/javascript',body:excel});
     if(url.pathname==='/') {
-      const html=fs.readFileSync(path.join(root,'index.html'),'utf8').replace(/(id="registradoPor"[^>]*value=")[^"]*/, '$1Operador de prueba');
+      const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
       return route.fulfill({contentType:'text/html',body:html});
     }
     return route.continue();

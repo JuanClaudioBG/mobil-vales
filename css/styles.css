@@ -2883,7 +2883,7 @@ tr.inv-row--vencido td {
 .badge--asignado,
 .badge--canjeado { color: #fff; }
 /* AA para texto grande sobre el rojo de marca, sin modificar --accent. */
-button:not(.btn-secondary):not(.tab):not(.denom-btn):not(.btn-ver):not(.btn-anular):not(.btn-eliminar):not(.link-btn) {
+button:not(.btn-secondary):not(.tab):not(.denom-btn):not(.btn-ver):not(.btn-anular):not(.btn-eliminar):not(.link-btn):not(.btn-bloquear) {
   font-size: 1.2rem;
   font-weight: 700;
 }
@@ -2911,4 +2911,117 @@ button:not(.btn-secondary):not(.tab):not(.denom-btn):not(.btn-ver):not(.btn-anul
 @media (pointer: coarse) {
   button, select, .switch-row { min-height: 44px; }
   .denom-minus { width: 36px; height: 36px; }
+}
+
+/* --- Acceso: cuenta + PIN local (js/acceso.js) ------------------------ */
+.acceso-form {
+  display: grid;
+  gap: 0.9rem;
+}
+.acceso-campo {
+  display: grid;
+  gap: 0.3rem;
+  text-align: left;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+/* Correo, contraseña y nombre: texto normal (el estilo de PIN sólo para dígitos). */
+.pin-card .acceso-campo input:not(.pin-digitos) {
+  text-align: left;
+  font-size: 1rem;
+  letter-spacing: normal;
+}
+.pin-card .acceso-nota {
+  font-size: 0.82rem;
+}
+.pin-card .acceso-mensaje {
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.6rem 0.7rem;
+  font-size: 0.9rem;
+}
+.pin-card .link-btn {
+  justify-self: center;
+  min-height: 44px;
+}
+@media (pointer: coarse) {
+  .pin-card .acceso-campo input:not(.pin-digitos) {
+    font-size: 16px; /* sin zoom automático de iOS */
+  }
+}
+
+/* Bloqueo: la misma tarjeta, ENCIMA de la app ya cargada. Opaca y por encima
+   de modales (100/200) y del aviso de versión (300): no deja ver ni tocar nada
+   de debajo, pero tampoco lo descarta (el QR o un guardado siguen ahí). */
+.pin-screen--bloqueo {
+  position: fixed;
+  inset: 0;
+  z-index: 400;
+  background: var(--bg);
+  overflow-y: auto;
+  min-height: 0;
+  padding-top: calc(env(safe-area-inset-top, 0px) + 12dvh);
+}
+
+/* Al pasar a segundo plano se tapa la app para que la captura del selector de
+   apps de iOS no muestre datos. */
+body.privacidad #app-screen {
+  visibility: hidden;
+}
+
+.topbar-titulo {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.btn-bloquear {
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 1rem;
+  font-weight: 400;
+  line-height: 1;
+  padding: 0.35rem 0.55rem;
+  min-width: 40px;
+  min-height: 36px;
+}
+@media (max-width: 768px) {
+  .topbar-titulo {
+    width: 100%;
+    justify-content: space-between;
+  }
+}
+
+.registrado-por {
+  margin: 0;
+  align-self: center;
+  font-size: 0.85rem;
+  color: var(--muted);
+  padding: 0.5rem;
+}
+.registrado-por strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.sesion-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem 1rem;
+}
+.sesion-card h2 {
+  margin: 0 0 0.2rem;
+  font-size: 1.05rem;
+}
+.sesion-card p {
+  margin: 0;
+}
+.sesion-correo {
+  color: var(--muted);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
 }

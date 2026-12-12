@@ -25,6 +25,7 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { OP1, cargarReglas, reglasDePrueba, tokenFicticio } from "./apoyo/identidad.mjs";
 
 const HOST = process.env.FIRESTORE_EMULATOR_HOST;
 if (!HOST || !/^(127\.0\.0\.1|localhost):\d+$/.test(HOST)) {
@@ -50,8 +51,8 @@ const test = async (nombre, fn) => {
   pass++;
   console.log("  ok   " + nombre);
 };
-const correr = (script, args) => {
-  const r = spawnSync(process.execPath, [script, ...args], { encoding: "utf8" });
+const correr = (script, args, env = {}) => {
+  const r = spawnSync(process.execPath, [script, ...args], { encoding: "utf8", env: { ...process.env, ...env } });
   return { code: r.status, out: r.stdout + r.stderr };
 };
 
@@ -127,13 +128,25 @@ async function sellos(proyecto) {
 }
 
 console.log(`\nRespaldo: leer → verificar → restaurar (emulador ${HOST})\n`);
+// firestore.rules del repo (F1: sólo leen los operadores), con un operador ficticio.
+await cargarReglas(HOST, ORIGEN, reglasDePrueba());
+const COMO_OPERADOR = { RESPALDO_TOKEN_EMULADOR: tokenFicticio({ ...OP1, proyecto: ORIGEN }) };
 const total = await sembrar(ORIGEN);
 const antes = await sellos(ORIGEN);
 assert.equal(Object.keys(antes).length, total);
 
 let carpeta;
-await test(`respaldo de ${total} documentos ficticios en la imagen cifrada`, async () => {
+await test("sin credencial de operador, las reglas niegan la lectura y el respaldo queda INCOMPLETO", async () => {
   const r = correr(LEER, ["--emulador", HOST, "--proyecto", ORIGEN, "--destino", montaje]);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /INCOMPLETO \(HTTP 403 PERMISSION_DENIED\)/);
+  const parcial = r.out.match(/Destino: (.+)/)[1].trim();
+  assert.ok(fs.existsSync(path.join(parcial, "INCOMPLETO.txt")), "deja la marca de respaldo incompleto");
+  fs.rmSync(parcial, { recursive: true, force: true });
+});
+
+await test(`respaldo de ${total} documentos ficticios en la imagen cifrada`, async () => {
+  const r = correr(LEER, ["--emulador", HOST, "--proyecto", ORIGEN, "--destino", montaje], COMO_OPERADOR);
   assert.equal(r.code, 0, r.out);
   carpeta = r.out.match(/Destino: (.+)/)[1].trim();
   assert.ok(carpeta.startsWith(fs.realpathSync(montaje)));
@@ -195,6 +208,10 @@ await test("rechazos de leer.mjs: sin cifrar, sin modo, remoto, proyecto no demo
     [["--emulador", "10.0.0.1:8089", "--proyecto", ORIGEN, "--destino", montaje], /debe ser local/],
     [["--emulador", HOST, "--proyecto", "mobil-vales", "--destino", montaje], /proyecto demo-/],
   ];
+  // El token de prueba no se acepta contra producción (ni se llega a gcloud).
+  const r = correr(LEER, ["--produccion", "--destino", montaje], { RESPALDO_TOKEN_EMULADOR: "x" });
+  assert.equal(r.code, 1);
+  assert.match(r.out, /sólo se admite con --emulador/);
   for (const [args, re] of casos) {
     const r = correr(LEER, args);
     assert.equal(r.code, 1, args.join(" "));

@@ -116,4 +116,5 @@ Crea su propia imagen cifrada temporal con una clave aleatoria y la borra al ter
 - que el origen no cambie;
 - permisos de los archivos;
 - detección de un byte alterado;
-- los rechazos: destino sin cifrar, emulador remoto, proyecto que no es `demo-` y script con un verbo de escritura.
+- los rechazos: destino sin cifrar, emulador remoto, proyecto que no es `demo-` y script con un verbo de escritura;
+- que, con las reglas de F1, sin credencial de operador la lectura se niega y el respaldo queda marcado `INCOMPLETO`. En el emulador la prueba lee con el token **ficticio** de un operador (`RESPALDO_TOKEN_EMULADOR`, que `leer.mjs` rechaza junto con `--produccion`). En producción se lee con la cuenta de gcloud (IAM), a la que las reglas no se aplican.

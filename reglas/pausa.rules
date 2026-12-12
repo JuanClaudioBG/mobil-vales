@@ -1,0 +1,20 @@
+rules_version = '2';
+
+// ===============================================================
+//  PAUSA OPERATIVA  —  todo cerrado, también para los operadores
+// ===============================================================
+//  Contención de emergencia: niega TODA lectura y escritura de Firestore desde
+//  la app (con o sin cuenta). Se publica pegándolo en Firebase Console →
+//  Firestore Database → Reglas → Publicar; tarda hasta ~1 minuto en aplicarse.
+//  Los datos no se tocan: al volver a publicar firestore.rules todo sigue igual.
+//  Las herramientas con credenciales de Google Cloud (respaldo, Console) no
+//  pasan por estas reglas.
+//  Ver docs/acceso.md («Contención» y «Rollback»).
+// ===============================================================
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
