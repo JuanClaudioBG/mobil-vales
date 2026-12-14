@@ -91,22 +91,27 @@ import {
 const app = initializeApp(firebaseConfig);
 
 /* initializeFirestore(…) en vez de getFirestore(app) por una sola opción:
-   experimentalAutoDetectLongPolling.
+   experimentalForceLongPolling.
 
    Por defecto el SDK habla con Firestore por un stream (WebChannel). En Safari
-   de iPhone con datos móviles —5G con señal débil, cambios de celda, CGNAT—
-   ese stream se abre y se queda A MEDIAS: no da error, simplemente no llegan
-   datos, y la lectura agotaba el tiempo de espera. Con la detección automática
-   el SDK se da cuenta de que el stream no progresa y cae a long polling
-   (peticiones HTTP normales), que esas redes sí atraviesan.
+   de iPhone ese stream se abre y se queda A MEDIAS: no da error, simplemente no
+   llegan datos, y la lectura agotaba el tiempo de espera.
 
-   En la versión que usa la app (10.12.0) el valor por defecto es false —lo
-   verificamos en el propio bundle—, así que esto es un cambio real y no un
-   no-op. Tiene que ser lo PRIMERO que se hace con Firestore: llamarlo después
-   de la primera lectura lanzaría una excepción. */
+   Antes se usaba experimentalAutoDetectLongPolling, que sólo decide al ABRIR el
+   stream. Medido en WebKit (dic 2026): el stream abre bien y los mensajes
+   pequeños (recuentos, «target añadido») llegan, pero se atasca con los
+   documentos grandes —cada folio lleva su QR, ~18 KB—: WebKit deja de leer y
+   la consulta de existencias falla a los 24 s. Por HTTP/1.1, 0 de 6; por
+   HTTP/2, 2 de 5. Con long polling forzado (cada respuesta se cierra al llegar
+   los datos), 9 de 9; Chromium funcionaba con ambos. Es el caso que Firebase
+   documenta para esta opción («buffer traffic indefinitely»), a cambio de algo
+   más de latencia: aceptable para lecturas puntuales como las de esta app.
+
+   Tiene que ser lo PRIMERO que se hace con Firestore: llamarlo después de la
+   primera lectura lanzaría una excepción. */
 const emuladores = configuracion.EMULADORES; // sólo pruebas y vista previa local
 const db = initializeFirestore(app, {
-  experimentalAutoDetectLongPolling: true,
+  experimentalForceLongPolling: true,
   // Vista previa en el iPhone por HTTPS: Firestore (emulador) detrás de la misma
   // pasarela https. connectFirestoreEmulator() de esta versión sólo habla http.
   ...(emuladores && emuladores.ssl ? { host: emuladores.firestore, ssl: true } : {}),

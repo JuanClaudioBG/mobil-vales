@@ -17,7 +17,7 @@
 //      denominación de INVENTARIO_MONTOS se BLOQUEA en vez de inventarse un QR
 //      de prueba SPECTRO-FUEL.
 //   3. RED: tiempo de espera de 30 s y UN reintento automático.
-//   4. TRANSPORTE: Firestore arranca con detección automática de long polling.
+//   4. TRANSPORTE: Firestore arranca con long polling forzado (WebKit atasca el stream).
 // ============================================================================
 import fs from "node:fs";
 import assert from "node:assert/strict";
@@ -652,14 +652,17 @@ test("el aviso de reintento NO es el error rojo", () => {
 });
 
 // ===========================================================================
-console.log("\n== 4. Transporte: long polling automático ==");
+console.log("\n== 4. Transporte: long polling forzado ==");
 // ===========================================================================
 
-test("Firestore arranca con experimentalAutoDetectLongPolling", () => {
+test("Firestore arranca con experimentalForceLongPolling (no la detección automática)", () => {
   assert.match(
     appCode,
-    /initializeFirestore\(app, \{\s*experimentalAutoDetectLongPolling: true,/
+    /initializeFirestore\(app, \{\s*experimentalForceLongPolling: true,/
   );
+  // Las dos opciones son incompatibles (el SDK lanza) y la automática no detecta
+  // el atasco de WebKit con documentos grandes: no debe volver.
+  assert.doesNotMatch(appCode, /experimentalAutoDetectLongPolling/);
   // Lo único que se añade es el destino https de la vista previa del iPhone,
   // y sólo si config.js define EMULADORES.ssl (producción no lo define).
   assert.match(appCode, /\.\.\.\(emuladores && emuladores\.ssl \? \{ host: emuladores\.firestore, ssl: true \} : \{\}\)/);
