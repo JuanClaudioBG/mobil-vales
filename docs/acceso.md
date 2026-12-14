@@ -27,7 +27,12 @@ protege los datos son la cuenta y las reglas.
 
 ## 2. Contención urgente (antes de publicar F1)
 
-> **Estado: PAUSA ACTIVA desde el 13 dic 2026, 19:39 CST** (ruleset
+> **Estado: F1 PUBLICADA el 14 dic 2026, 17:36 CST.** Reglas R2 (ruleset
+> `ab533e83-bcef-4470-b80a-30f6a7c4fdcc`, idéntico a `firestore.rules`) y app
+> `2026-12-14-1` (`main` = `c8c6d16`). Si surge un problema de seguridad se
+> vuelve **sólo** a la pausa (`reglas/pausa.rules`), nunca a las reglas públicas.
+>
+> **Antes: PAUSA desde el 13 dic 2026, 19:39 CST** (ruleset
 > `ec04b938-1f50-4296-9e8b-22feda25e252`, idéntico a `reglas/pausa.rules`). Se
 > eligió la opción A porque la imagen del QR basta para canjear gasolina. La
 > propagación se comprobó con una sonda sin credenciales a un documento que no

@@ -1,6 +1,16 @@
+# Traspaso: corte a F1 en producción (14 dic 2026)
+
+- **F1 publicada** el 14 dic 2026, 17:36 CST, adelantada porque hacía falta
+  usar la app: reglas R2 `ab533e83…` (= `firestore.rules`, verificado por
+  sha256; sin cuenta, leer, listar y consultar dan 403) y app `2026-12-14-1`
+  (`main` = `c8c6d16`, avance directo sin forzar). Las dos cuentas reales
+  existen (correo/contraseña, anónimo apagado). Vuelta atrás: **sólo** la
+  pausa. Pendiente: apagar el registro de cuentas nuevas en Authentication
+  (no da acceso: sólo entran los dos UID de las reglas).
+
 # Traspaso: pausa de emergencia y revisión de F1 (13 dic 2026)
 
-- **PAUSA ACTIVA en producción** desde el 13 dic 2026 19:39 CST: ruleset
+- **PAUSA en producción** desde el 13 dic 2026 19:39 CST hasta el corte: ruleset
   `ec04b938…` = `reglas/pausa.rules` (verificado por sha256 y con la sonda
   404 → 403). No desplegar desde `main` (su `firestore.rules` es el público).
   Detalle en `docs/acceso.md` §2 y el plan de salida en §5.
