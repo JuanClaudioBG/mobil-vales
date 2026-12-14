@@ -110,6 +110,11 @@ console.warn = () => {};
 const RE_IMPORT = /^import\s[\s\S]*?\sfrom\s+"[^"]+";/gm;
 const importados = [];
 const codigoModulo = app.replace(RE_IMPORT, (sentencia) => {
+  const espacio = sentencia.match(/^import\s+\*\s+as\s+(\w+)\s/);
+  if (espacio) {
+    importados.push(espacio[1]); // import * as X: el contexto debe dar X
+    return sentencia.replace(/[^\n]/g, "");
+  }
   const nombres = sentencia.slice(sentencia.indexOf("{") + 1, sentencia.indexOf("}"));
   for (const n of nombres.split(",")) if (n.trim()) importados.push(n.trim());
   return sentencia.replace(/[^\n]/g, "");
@@ -304,6 +309,7 @@ function cargarApp({ almacenamiento = almacenamientoNormal(), versiones = ["prue
     // SDK de Firebase: nada sale de este proceso.
     initializeApp: () => ({}),
     initializeFirestore: () => ({}),
+    configuracion: {}, // import * as configuracion: producción no define EMULADORES
     collection: () => ({ coleccion: "vales" }),
     doc: () => ({}),
     getDocFromServer: async () => { throw new Error("lectura no prevista en esta prueba"); },

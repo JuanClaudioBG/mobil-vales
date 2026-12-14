@@ -658,8 +658,11 @@ console.log("\n== 4. Transporte: long polling automático ==");
 test("Firestore arranca con experimentalAutoDetectLongPolling", () => {
   assert.match(
     appCode,
-    /initializeFirestore\(app, \{ experimentalAutoDetectLongPolling: true \}\)/
+    /initializeFirestore\(app, \{\s*experimentalAutoDetectLongPolling: true,/
   );
+  // Lo único que se añade es el destino https de la vista previa del iPhone,
+  // y sólo si config.js define EMULADORES.ssl (producción no lo define).
+  assert.match(appCode, /\.\.\.\(emuladores && emuladores\.ssl \? \{ host: emuladores\.firestore, ssl: true \} : \{\}\)/);
   assert.match(appCode, /import \{\s*initializeFirestore,/);
   assert.ok(
     !/getFirestore\(/.test(appCode),

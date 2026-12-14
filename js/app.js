@@ -22,6 +22,8 @@ import {
   PERSONAS,
   DEPARTAMENTOS,
 } from "./config.js";
+// Todo el módulo, para leer EMULADORES sin exigirlo: config.js de producción no lo define.
+import * as configuracion from "./config.js";
 import {
   money,
   escapeHtml,
@@ -102,7 +104,13 @@ const app = initializeApp(firebaseConfig);
    verificamos en el propio bundle—, así que esto es un cambio real y no un
    no-op. Tiene que ser lo PRIMERO que se hace con Firestore: llamarlo después
    de la primera lectura lanzaría una excepción. */
-const db = initializeFirestore(app, { experimentalAutoDetectLongPolling: true });
+const emuladores = configuracion.EMULADORES; // sólo pruebas y vista previa local
+const db = initializeFirestore(app, {
+  experimentalAutoDetectLongPolling: true,
+  // Vista previa en el iPhone por HTTPS: Firestore (emulador) detrás de la misma
+  // pasarela https. connectFirestoreEmulator() de esta versión sólo habla http.
+  ...(emuladores && emuladores.ssl ? { host: emuladores.firestore, ssl: true } : {}),
+});
 const valesRef = collection(db, COLLECTION);
 
 // --- Referencias al DOM -----------------------------------------------------

@@ -605,8 +605,11 @@ export function iniciarAcceso({ app, db, alEntrar, hayTrabajoPendiente }) {
   if (emu) {
     // Sólo en pruebas y en la vista previa local (config.js de producción no lo define).
     connectAuthEmulator(auth, emu.auth, { disableWarnings: true });
-    const [host, puerto] = emu.firestore.split(":");
-    connectFirestoreEmulator(db, host, Number(puerto));
+    if (!emu.ssl) {
+      // Con ssl, app.js ya dirigió Firestore a la pasarela https (vista previa en el iPhone).
+      const [host, puerto] = emu.firestore.split(":");
+      connectFirestoreEmulator(db, host, Number(puerto));
+    }
   }
   onAuthStateChanged(auth, (u) => {
     alCambiarUsuario(u).catch((err) => console.error("[acceso]", err));
