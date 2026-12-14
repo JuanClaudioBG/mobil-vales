@@ -1,3 +1,28 @@
+# Traspaso: pausa de emergencia y revisión de F1 (13 dic 2026)
+
+- **PAUSA ACTIVA en producción** desde el 13 dic 2026 19:39 CST: ruleset
+  `ec04b938…` = `reglas/pausa.rules` (verificado por sha256 y con la sonda
+  404 → 403). No desplegar desde `main` (su `firestore.rules` es el público).
+  Detalle en `docs/acceso.md` §2 y el plan de salida en §5.
+- `tests/verify-reglas-pausa.mjs`: control con reglas abiertas (las 27
+  operaciones funcionan) y, con la pausa, 189 intentos denegados; datos
+  idénticos.
+- **Recargas** (`js/acceso.js`, `js/pin-local.js`): ya no alargan la sesión, ya
+  no saltan el PIN tras >60 s en segundo plano y cada intento de PIN se anota
+  antes de derivar (recargas y pestañas en paralelo).
+- **WebKit y la consulta de existencias:** el stream de Firestore se atasca con
+  documentos grandes (QR ~18 KB). Medido: HTTP/1.1 0/6, HTTP/2 2/5 con la
+  detección automática; 9/9 con `experimentalForceLongPolling` (y 5/5 con la app
+  real); Chromium bien con ambos. La app pasa a long polling forzado (commit
+  aparte, pendiente de aprobación y de prueba en el iPhone real).
+  Diagnóstico: `VALES_PASARELA_TRAZA=1` en la pasarela https.
+- **Vista previa en el iPhone:** `herramientas/vista-previa/iphone-https.mjs`
+  (red local, IP del iPhone en lista, rutas de administración bloqueadas, CSP
+  sin Google, autoridad local limitada a la IP y sin clave).
+- `verificar.mjs` ya no muestra folios ni IDs en la terminal (detalle en
+  `avisos-coherencia.txt` dentro del respaldo cifrado). La consola de la app
+  tampoco registra folios.
+
 # Traspaso: F1 — acceso con cuentas (12 dic 2026) — LOCAL, sin publicar
 
 Prevalece sobre las secciones antiguas de abajo en lo que toque a acceso.

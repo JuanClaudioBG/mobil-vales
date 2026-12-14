@@ -27,6 +27,17 @@ protege los datos son la cuenta y las reglas.
 
 ## 2. Contención urgente (antes de publicar F1)
 
+> **Estado: PAUSA ACTIVA desde el 13 dic 2026, 19:39 CST** (ruleset
+> `ec04b938-1f50-4296-9e8b-22feda25e252`, idéntico a `reglas/pausa.rules`). Se
+> eligió la opción A porque la imagen del QR basta para canjear gasolina. La
+> propagación se comprobó con una sonda sin credenciales a un documento que no
+> existe (`sonda-pausa-inexistente-0000`): 404 con las reglas públicas, 403 con la
+> pausa; no se leyó ni escribió ningún documento. La pausa no invalida copias de
+> QR hechas antes (ni las compartidas o descargadas en teléfonos).
+>
+> **No desplegar desde `main`:** su `firestore.rules` todavía es el público y
+> `firebase.json` apunta a él.
+
 **Situación verificada (12 dic 2026, sólo lectura):** las reglas publicadas
 permiten **leer sin sesión** `vales` e `inventario`. Cualquiera que conozca el
 `projectId` (que viaja en `js/config.js`, público) puede descargar todo el
@@ -47,10 +58,9 @@ de acceso a datos, así que no se puede saber si alguien lo hizo.
    entregar vales, apuntar en papel folio, persona, monto y fecha. Ojo: al
    volver, «¿Vale de fecha anterior?» asigna el **siguiente folio disponible**
    de esa denominación (el número más bajo sin vencer), no necesariamente el
-   que se entregó; para
-   que coincidan hay que entregar en ese mismo orden o registrar el folio
-   exacto con una función que hoy no existe. Lo más seguro es que la pausa
-   dure poco.
+   que se entregó; para que coincidan hay que entregar en ese mismo orden o
+   registrar el folio exacto con una función que hoy no existe. Lo más seguro
+   es que la pausa dure poco.
 5. La pausa termina al publicar F1 (sección 5). **No** se sale de la pausa
    volviendo a las reglas anteriores (eso reabre la lectura pública).
 
@@ -67,6 +77,24 @@ va directo de las reglas actuales a las de F1.
 ---
 
 ## 3. Instrucciones para Firebase Console
+
+### 3.0 Resumen (lo hace el propietario, con autorización)
+
+1. Console → proyecto **mobil-vales** → **Authentication** → **Comenzar**.
+2. **Sign-in method** → **Correo electrónico/contraseña** → Habilitar (sin
+   «vínculo de correo») → Guardar.
+3. **Settings**: protección contra enumeración activada; plantillas en español.
+4. **Users** → **Agregar usuario** → correo real del operador 1 y una contraseña
+   temporal larga generada por el gestor de contraseñas (nadie la usará).
+5. Igual con el operador 2.
+6. Copiar el **UID** de cada uno (columna «UID de usuario») y mandarlos: no son
+   secretos. **Nunca** mandar correos ni contraseñas por chat.
+7. Cada operador, en el icono de su iPhone: escribe su correo → «¿Olvidaste tu
+   contraseña?» → abre el enlace del correo (revisar «no deseado») → fija su
+   contraseña.
+8. Después: alta del teléfono (sección 4).
+
+El detalle de cada paso está a continuación.
 
 Todo en el proyecto `mobil-vales`, plan **Spark** (no hace falta cambiarlo: el
 inicio de sesión con correo y contraseña no tiene costo en Spark). No se agrega
@@ -186,26 +214,36 @@ comprobación (debe guardar sin error y mostrar el QR).
 
 ## 5. Publicación (orden y tiempos)
 
-**Antes (cualquier día previo, sin cortar el servicio):**
+La pausa ya está activa (sección 2), así que el corte no añade interrupción: el
+objetivo es salir de la pausa lo antes posible y sin atajos. Cada paso marcado
+con **[autorización]** toca producción y se pide por separado.
 
-- 5.0 Respaldo cifrado de producción y su restauración de prueba en el
-  emulador: `docs/respaldo.md`. Activar la protección contra eliminación de la
-  base de datos (paso 0 de ese documento).
-- Revisar esta rama y la vista previa (sección 6).
+**Antes del día del corte:**
 
-**El día del corte (30–60 min, los dos operadores disponibles):**
-
-| Paso | Acción | Efecto |
+| Paso | Acción | Comprobación |
 | --- | --- | --- |
-| 5.1 | (Opción A) Publicar `reglas/pausa.rules`, si no está ya. | Exposición cerrada. Operación en papel. |
-| 5.2 | Console: activar correo/contraseña y crear las dos cuentas (3.1–3.3). | Sin efecto en la app. |
-| 5.3 | Poner los UID en `firestore.rules` (3.4), correr la suite (7) y hacer commit. | Local. |
-| 5.4 | Publicar `firestore.rules` (3.5) y comprobar en el Rules Playground. | **Fin de la exposición.** La app vieja deja de leer. |
-| 5.5 | Subir `version.json` (formato `AAAA-MM-DD-N`, commit `chore: version …`) y hacer push de `main` a GitHub. | GitHub Pages publica en 1–2 min. Los iconos abiertos se recargan solos. Algunos archivos pueden tardar hasta 10 min por caché. |
-| 5.6 | Cada operador fija su contraseña (3.3.5) y da de alta su teléfono (4). | Servicio restablecido. |
-| 5.7 | Comprobar desde una ventana privada, sin cuenta: pantalla de entrada y ningún dato. | |
+| 5.0 | **[autorización]** Respaldo cifrado de producción (`docs/respaldo.md`). Con la pausa los datos no cambian: la foto es exacta. | `verificar.mjs` OK y restauración de prueba en el emulador. |
+| 5.0b | Probar la app en el iPhone real con la vista previa por https (sección 6). | Alta, PIN, registro y QR en el icono instalado. |
 
-**Orden obligatorio: reglas (5.4) antes que app (5.5).** Con las reglas
+**El día del corte (30–45 min, los dos operadores disponibles):**
+
+| Paso | Acción | Comprobación |
+| --- | --- | --- |
+| 5.1 | **[autorización]** Console: activar correo/contraseña y crear las dos cuentas (3.0). | Copiar los dos UID. Sin efecto en la app. |
+| 5.2 | Poner los UID en `firestore.rules` (3.4), correr la suite completa (7) y hacer commit. | Suite completa en verde. Local. |
+| 5.3 | **[autorización]** Publicar `firestore.rules` sólo si el ruleset publicado sigue siendo la pausa (`ec04b938…`). | El ruleset publicado coincide **byte a byte** con `firestore.rules` (sha256). La sonda sin credenciales sigue en 403. |
+| 5.4 | **[autorización]** Subir `version.json` (`AAAA-MM-DD-N`, commit `chore: version …`), llevar la rama a `main` y hacer push. | `version.json` publicado en GitHub Pages (1–2 min; hasta 10 por caché). |
+| 5.5 | Cada operador fija su contraseña (3.3.5) y da de alta su teléfono (4). | El historial carga: es la prueba de que R2 reconoce su UID. |
+| 5.6 | Comprobar desde una ventana privada, sin cuenta: pantalla de entrada y ningún dato. | |
+| 5.7 | El primer registro real sirve de comprobación (sin registros de prueba). | Guarda y muestra el QR. |
+
+**Propagación de R2.** La sonda sin credenciales no distingue la pausa de R2
+(las dos responden 403), así que R2 se valida con: (a) el ruleset publicado es
+exactamente el archivo, (b) el Rules Playground (3.5) y (c) el alta: si el
+historial carga con la cuenta del operador, R2 está activa. Si a los 2 minutos
+sigue sin cargar, esperar hasta 10 minutos antes de concluir nada.
+
+**Orden obligatorio: reglas (5.3) antes que app (5.4).** Con las reglas
 anteriores, la app nueva no puede guardar: escribe `registradoPorUid`, que esas
 reglas no admiten. Con las reglas nuevas, la app vieja no lee nada. Por eso no
 hay un estado intermedio útil y el corte se hace de una vez.
@@ -234,9 +272,27 @@ Levanta los emuladores de Firestore y Authentication en `127.0.0.1` (proyecto
 las contraseñas de ejemplo) y siembra un inventario y un historial inventados.
 Mientras corre acepta `revocar uno`, `revocar dos`, `restaurar` y `salir`.
 
-**En el iPhone real no sirve por la red local:** el PIN necesita WebCrypto, que
-Safari sólo ofrece en `https` o en `localhost`. La prueba en el teléfono real
-es el alta del paso 4, ya publicado.
+**En el iPhone, por https (red local):** el PIN necesita WebCrypto, que Safari
+sólo da en `https` o en `localhost`. Con la vista previa corriendo:
+
+```bash
+node herramientas/vista-previa/iphone-https.mjs --iphone <IP del iPhone>
+```
+
+La IP está en Ajustes → Wi-Fi → ⓘ. La pasarela sirve la vista previa por https
+en la IP privada de la Mac y:
+
+- sólo acepta conexiones de esa IP;
+- sólo deja pasar la app y las llamadas del SDK del cliente al proyecto demo-;
+  rechaza las rutas de administración de los emuladores, crear o borrar
+  cuentas y el token de administrador del emulador;
+- con una CSP, impide que la página hable con servicios de Google
+  (producción);
+- no abre túneles ni usa servicios externos.
+
+El certificado lo firma una autoridad local limitada a la IP de la Mac (30
+días) cuya clave se borra al firmar. La pasarela explica cómo instalarla en el
+iPhone (AirDrop → Perfil → Confianza) y cómo quitarla al terminar.
 
 ---
 
@@ -247,7 +303,9 @@ Firestore, uno de Authentication y servidores locales:
 
 - **Reglas:** `verify-reglas` (71 comprobaciones, con token de operador),
   `verify-reglas-acceso` (matriz de identidades, revocación, autoría,
-  históricos, pausa) y `verify-reglas-margen` (margen de expresiones ≥ 60).
+  históricos, pausa), `verify-reglas-margen` (margen de expresiones ≥ 60) y
+  `verify-reglas-pausa` (27 operaciones × 7 identidades denegadas con la pausa,
+  datos intactos y la sonda 404 → 403).
 - **PIN:** `verify-pin-local` (derivación, esperas, cierre al 10.º error).
 - **Navegador:** `verify-acceso-ui` (alta, desbloqueo, esperas, inactividad,
   segundo plano, bloqueo, cierre de sesión, acceso revocado, sin
@@ -292,3 +350,9 @@ y conserva su PIN.
   su token vigente (dura hasta 1 h). Para cortar al momento, usar `sesionDesde`.
 - El presupuesto de expresiones de las reglas está cerca del límite: margen de
   75 unidades con F1, frente a 83 antes. Ver `docs/HANDOFF.md`.
+- Las copias de QR que ya existen fuera de Firestore no se pueden revocar:
+  imágenes descargadas o compartidas (Fotos, WhatsApp, Archivos) y lo que
+  alguien haya leído mientras las reglas eran públicas.
+- La captura de la vista de apps recientes del iPhone: la app tapa su contenido
+  al pasar a segundo plano (`body.privacidad`), pero iOS puede tomar la captura
+  antes. Hay que comprobarlo en el iPhone real (vista previa por https).

@@ -62,6 +62,13 @@ node herramientas/vista-previa/vista-previa.mjs
 # abre http://127.0.0.1:8780
 ```
 
+Para probar en un iPhone de la misma red Wi-Fi (HTTPS local, sin exponer los
+emuladores; ver `docs/acceso.md` §6):
+
+```bash
+node herramientas/vista-previa/iphone-https.mjs --iphone <IP-del-iPhone>
+```
+
 Servir el repo tal cual (`python3 -m http.server`) apunta al proyecto real:
 sólo sirve para mirar la pantalla de entrada.
 
