@@ -1,0 +1,509 @@
+rules_version = '2';
+
+// ===============================================================
+//  PROTOTIPO de reglas de seguridad  —  App de vales de gasolina
+// ===============================================================
+//
+//  ⚠️  ADVERTENCIA IMPORTANTE
+//  A petición explícita, esta colección permite LECTURA y ESCRITURA
+//  SIN AUTENTICACIÓN. El "PIN" de la app es sólo del lado del cliente y
+//  NO protege estos datos: cualquiera que conozca el projectId puede leer,
+//  crear o modificar documentos directamente dentro de las validaciones.
+//
+//  Estas reglas hacen lo ÚNICO posible sin autenticación: validar la FORMA
+//  y el TAMAÑO de cada documento para limitar spam, basura y ataques de
+//  agotamiento (payloads gigantes). NO controlan QUIÉN accede.
+//
+//  Si algún día los datos dejan de ser de confianza, la solución real es
+//  Firebase Authentication + reglas basadas en el usuario. Con gusto te ayudo.
+//
+// ===============================================================
+//  Modelo de datos asumido
+// ===============================================================
+//
+//  Colección: vales
+//  ID de documento: automático (addDoc)
+//  Campos:
+//    - nombre:         string   (requerido, 1..100)
+//    - categoria:      string   (requerido, en ['Empleado','Familia','Socio'])
+//    - monto:          number   (requerido, en [200, 300, 500, 1000, 4000])
+//    - fechaVale:      timestamp(requerido; fecha del vale elegida por el usuario)
+//    - createdAt:      timestamp(requerido; serverTimestamp() del sistema)
+//    - registradoPor:  string   (requerido, 1..100)
+//    - notas:          string   (opcional, 0..500)
+//    - anulado:        bool      (opcional; borrado suave)
+//    - anuladoEn:      timestamp (opcional; cuándo se anuló)
+//    - batchId:        string    (opcional, <=64; id del lote para dedupe)
+//    - esquema:        int       (2 obligatorio en altas nuevas; ausente en históricos)
+//    - qrCode:         string    (opcional, <=64; código del vale: COMBUSA-{FOLIO}
+//                                 si sale del inventario, o el código de prueba
+//                                 SPECTRO-FUEL-{AÑO}-{8 CHARS} si no)
+//    - folio:          string    (opcional, <=16, sólo dígitos; folio real del
+//                                 vale físico de Combusa asignado a este vale)
+//    - vencimiento:    string    (opcional, "YYYY-MM-DD"; vencimiento del vale
+//                                 físico asignado)
+//    - vehiculo:       string    (opcional, 'Ram' | 'Suburban', sólo si
+//                                 nombre == 'Quiroz'; vehículo de la entrega,
+//                                 igual en todos los vales del lote)
+//    - fecha:          timestamp (LEGACY; documentos antiguos usaban este campo
+//                                 en vez de 'fechaVale'. Se permite para poder
+//                                 actualizarlos/anularlos.)
+//
+//  Colección: inventario
+//  ID de documento: EL FOLIO (p. ej. "117765"). Al usar el folio como ID,
+//                   Firestore impide por construcción importar dos veces el
+//                   mismo vale físico.
+//  Campos:
+//    - folio:          string   (requerido, 1..16, sólo dígitos; == ID del doc)
+//    - monto:          number   (requerido, en [200, 300, 500, 1000])
+//    - status:         string   (requerido, en ['disponible',
+//                                'revision_requerida','asignado','canjeado',
+//                                'vencido'])
+//    - vencimiento:    string   (requerido pero puede ser null; "YYYY-MM-DD")
+//    - qrImageBase64:  string   (requerido, <=80000; PNG en base64 del QR real
+//                                extraído del PDF de Combusa. ~6KB por vale)
+//    - decodeError:    bool     (sólo si requiere revisión; siempre true)
+//    - decodedPayload: string   (sólo si requiere revisión; null o <=2048;
+//                                texto devuelto por jsQR)
+//    - asignadoA:      string   (o null; persona a la que se asignó)
+//    - asignadoEn:     timestamp(o null; cuándo se asignó)
+//    - batchId:        string   (o null, <=64; lote de registro que lo asignó)
+//    - asignadoValeId: string   (ID exacto del vale dueño; requerido al asignar,
+//                                null al devolver; puede faltar en históricos)
+//    - devueltoPorVale: string  (opcional; ID del vale cuya anulación devolvió
+//                                el folio por última vez. Sólo se escribe en
+//                                la devolución: es lo que permite a las reglas
+//                                comprobar que la devolución corresponde a la
+//                                asignación vigente. Ver invIsReturn().)
+//    - importadoEn:    timestamp(requerido; serverTimestamp() de la importación)
+//    - importadoPor:   string   (requerido, 1..100)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // --------- Funciones de ayuda ---------
+    // 'fecha' (legacy) se incluye para que los documentos ANTIGUOS —guardados
+    // con 'fecha' en lugar de 'fechaVale'— sigan pudiendo actualizarse/anularse.
+    function hasOnlyAllowedFields() {
+      return request.resource.data.keys().hasOnly(
+        ['nombre', 'categoria', 'monto', 'fechaVale', 'fecha', 'createdAt',
+         'registradoPor', 'notas', 'anulado', 'anuladoEn', 'batchId', 'qrCode',
+         'folio', 'vencimiento', 'esquema', 'vehiculo']
+      );
+    }
+
+    // Vehículo de la entrega. Opcional (los vales anteriores y el cliente
+    // anterior no lo llevan), pero si viene sólo vale para Quiroz, con el
+    // mismo `nombre` que guarda la app (PERSONAS en config.js).
+    function isValidOptionalVehiculo() {
+      return !('vehiculo' in request.resource.data) ||
+             (request.resource.data.nombre == 'Quiroz' &&
+              request.resource.data.vehiculo in ['Ram', 'Suburban']);
+    }
+
+    function isValidString(field, minLen, maxLen) {
+      return request.resource.data[field] is string &&
+             request.resource.data[field].size() >= minLen &&
+             request.resource.data[field].size() <= maxLen;
+    }
+
+    function isValidOptionalNotas() {
+      return !('notas' in request.resource.data) ||
+             (request.resource.data.notas is string &&
+              request.resource.data.notas.size() <= 500);
+    }
+
+    function isValidOptionalAnulado() {
+      return (!('anulado' in request.resource.data) ||
+              request.resource.data.anulado is bool) &&
+             (!('anuladoEn' in request.resource.data) ||
+              request.resource.data.anuladoEn is timestamp);
+    }
+
+    function isValidOptionalBatchId() {
+      return !('batchId' in request.resource.data) ||
+             (request.resource.data.batchId is string &&
+              request.resource.data.batchId.size() <= 64);
+    }
+
+    function isValidOptionalQrCode() {
+      return !('qrCode' in request.resource.data) ||
+             (request.resource.data.qrCode is string &&
+              request.resource.data.qrCode.size() <= 64);
+    }
+
+    // Folio del vale físico de Combusa asignado a este vale (si hubo inventario).
+    function isValidOptionalFolio() {
+      return (!('folio' in request.resource.data) ||
+              (request.resource.data.folio is string &&
+               request.resource.data.folio.size() >= 1 &&
+               request.resource.data.folio.size() <= 16 &&
+               request.resource.data.folio.matches('^[0-9]+$'))) &&
+             (!('vencimiento' in request.resource.data) ||
+              (request.resource.data.vencimiento is string &&
+               request.resource.data.vencimiento.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')));
+    }
+
+    // Campos comunes a create y update.
+    function hasValidCommonFields() {
+      return request.resource.data.keys().hasAll(
+               ['nombre', 'categoria', 'monto', 'registradoPor']) &&
+             isValidString('nombre', 1, 100) &&
+             (request.resource.data.categoria in ['Empleado', 'Familia', 'Socio']) &&
+             // NO quitar 4000: la interfaz ya no lo ofrece (ver MONTOS en
+             // config.js), pero hay vales históricos con ese monto y esta
+             // función también valida los UPDATE, así que sin 4000 dejarían de
+             // poder anularse.
+             (request.resource.data.monto in [200, 300, 500, 1000, 4000]) &&
+             isValidString('registradoPor', 1, 100) &&
+             isValidOptionalNotas() &&
+             isValidOptionalAnulado() &&
+             isValidOptionalBatchId() &&
+             isValidOptionalQrCode() &&
+             isValidOptionalFolio() &&
+             isValidOptionalVehiculo() &&
+             (!('esquema' in request.resource.data) || request.resource.data.esquema == 2);
+    }
+
+    function nuevaAsignacionCorresponde(valeId) {
+      let inv = getAfter(/databases/$(database)/documents/inventario/$(request.resource.data.folio)).data;
+      return inv.status == 'asignado' &&
+             inv.asignadoValeId == valeId &&
+             inv.batchId == request.resource.data.batchId &&
+             inv.monto == request.resource.data.monto &&
+             inv.asignadoEn == request.time;
+    }
+
+    // Toda alta usa el esquema nuevo y un folio real. Las excepciones legacy
+    // sólo consultan resource en UPDATE: omitir esquema/folio no abre un alta.
+    function isValidNewVale(valeId) {
+      return hasOnlyAllowedFields() &&
+             hasValidCommonFields() &&
+             valeId.matches('^[A-Za-z0-9_-]{1,64}$') &&
+             request.resource.data.esquema == 2 &&
+             request.resource.data.monto in [200, 300, 500, 1000] &&
+             request.resource.data.folio is string &&
+             isValidString('batchId', 1, 64) &&
+             request.resource.data.anulado == false &&
+             !('anuladoEn' in request.resource.data) &&
+             request.resource.data.fechaVale is timestamp &&
+             request.resource.data.createdAt is timestamp &&
+             request.resource.data.createdAt == request.time &&
+             nuevaAsignacionCorresponde(valeId);
+    }
+
+    // UPDATE: tolera documentos ANTIGUOS (campo 'fecha' en vez de 'fechaVale',
+    // y sin 'createdAt'). Así se pueden anular vales guardados con el esquema
+    // anterior sin relajar la validación de los documentos nuevos.
+    function isValidUpdatedVale() {
+      return hasOnlyAllowedFields() &&
+             hasValidCommonFields() &&
+             // Con .get(campo, null): leer directamente un campo que no existe
+             // da un ERROR de evaluación (no `false`), y eso impedía anular
+             // justo los vales antiguos que sólo tienen 'fecha'.
+             (request.resource.data.get('fechaVale', null) is timestamp ||
+              request.resource.data.get('fecha', null) is timestamp) &&
+             (!('createdAt' in request.resource.data) ||
+              request.resource.data.createdAt is timestamp);
+    }
+
+    function devolucionExacta(valeId) {
+      let antes = get(/databases/$(database)/documents/inventario/$(resource.data.folio)).data;
+      let despues = getAfter(/databases/$(database)/documents/inventario/$(resource.data.folio)).data;
+      return antes.status == 'asignado' &&
+             antes.get('asignadoValeId', null) == valeId &&
+             antes.batchId == resource.data.batchId &&
+             despues.status == 'disponible' &&
+             despues.asignadoValeId == null &&
+             despues.devueltoPorVale == valeId;
+    }
+
+    // Histórico CON folio (anterior a `esquema`): se puede anular y devolver
+    // su folio sólo si el vínculo se demuestra con lo que sí guardaba la
+    // versión anterior. TODAS las condiciones:
+    //   · vale sin 'esquema', con folio string y batchId string no vacío;
+    //   · inventario ANTES: 'asignado', mismo batchId, mismo monto y SIN
+    //     asignadoValeId (si lo tiene, el folio es de un vale nuevo, no de éste);
+    //   · inventario DESPUÉS (mismo lote): 'disponible', batchId y
+    //     asignadoValeId null, devueltoPorVale == ID de este vale.
+    // El orden importa: las guardas van antes de construir la ruta del folio.
+    function devolucionHistorica(valeId) {
+      return !('esquema' in resource.data) &&
+             resource.data.get('folio', null) is string &&
+             resource.data.get('batchId', null) is string &&
+             resource.data.batchId.size() > 0 &&
+             devolucionHistoricaInventario(valeId);
+    }
+
+    function devolucionHistoricaInventario(valeId) {
+      let antes = get(/databases/$(database)/documents/inventario/$(resource.data.folio)).data;
+      let despues = getAfter(/databases/$(database)/documents/inventario/$(resource.data.folio)).data;
+      return antes.status == 'asignado' &&
+             antes.get('batchId', null) == resource.data.batchId &&
+             antes.monto == resource.data.monto &&
+             antes.get('asignadoValeId', null) == null &&
+             despues.status == 'disponible' &&
+             despues.get('batchId', null) == null &&
+             despues.get('asignadoValeId', null) == null &&
+             despues.get('devueltoPorVale', null) == valeId;
+    }
+
+    function isValidValeAnnulment(valeId) {
+      return isValidUpdatedVale() &&
+             // Un vale se anula UNA sola vez. Sin esto, un dispositivo con la
+             // lista desactualizada podía "volver a anular" un vale ya anulado
+             // y, de paso, devolver al inventario un folio que para entonces
+             // ya pertenecía a otro vale (folio duplicado).
+             resource.data.get('anulado', false) != true &&
+             request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['anulado', 'anuladoEn']) &&
+             request.resource.data.anulado == true &&
+             request.resource.data.anuladoEn is timestamp &&
+             request.resource.data.anuladoEn == request.time &&
+             // Tres rutas, y ninguna más:
+             //  1. histórico que nunca tuvo folio: se anula sin inventario;
+             //  2. esquema 2: devolución por ID exacto del vale;
+             //  3. histórico con folio: devolución demostrable por lote y monto
+             //     (devolucionHistorica). Si no se demuestra, requiere revisión.
+             ((!('esquema' in resource.data) && !('folio' in resource.data)) ||
+              (resource.data.get('esquema', null) == 2 && devolucionExacta(valeId)) ||
+              devolucionHistorica(valeId));
+    }
+
+    // --------- Colección de vales ---------
+    match /vales/{valeId} {
+      // Lectura pública (solicitada explícitamente; datos no sensibles).
+      allow read: if true;
+
+      // Escritura pública, pero SÓLO si el documento cumple el esquema.
+      allow create: if isValidNewVale(valeId);
+      // El borrado suave (anular) es un 'update'; tolera documentos antiguos.
+      allow update: if isValidValeAnnulment(valeId);
+
+      // Sin borrado físico: se usa borrado suave (anulado = true).
+      allow delete: if false;
+    }
+
+    // --------- Inventario de vales físicos de Combusa ---------
+    // Mismo modelo de seguridad que 'vales': acceso público, validado por FORMA.
+    // Lo que estas reglas SÍ garantizan:
+    //   · un folio no se puede reimportar ni reescribir (los datos del vale
+    //     físico son inmutables una vez importados);
+    //   · una actualización sólo puede tocar los campos de asignación, así que
+    //     nadie puede "reciclar" un folio cambiándole el monto o el QR.
+    match /inventario/{folio} {
+
+      function invHasOnlyAllowedFields() {
+        return request.resource.data.keys().hasOnly(
+          ['folio', 'monto', 'status', 'vencimiento', 'qrImageBase64',
+           'decodeError', 'decodedPayload', 'asignadoA', 'asignadoEn',
+           'batchId', 'importadoEn', 'importadoPor', 'devueltoPorVale', 'asignadoValeId']
+        );
+      }
+
+      // Campos que pueden faltar o ser null (aún sin asignar).
+      function invNullableString(field, maxLen) {
+        return !(field in request.resource.data) ||
+               request.resource.data[field] == null ||
+               (request.resource.data[field] is string &&
+                request.resource.data[field].size() <= maxLen);
+      }
+
+      function invNullableTimestamp(field) {
+        return !(field in request.resource.data) ||
+               request.resource.data[field] == null ||
+               request.resource.data[field] is timestamp;
+      }
+
+      // "YYYY-MM-DD" o null (hay PDFs sin fecha de vencimiento legible).
+      function invValidVencimiento() {
+        return !('vencimiento' in request.resource.data) ||
+               request.resource.data.vencimiento == null ||
+               (request.resource.data.vencimiento is string &&
+                request.resource.data.vencimiento.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'));
+      }
+
+      function invValidDecodeMetadata() {
+        return (!('decodeError' in request.resource.data) ||
+                request.resource.data.decodeError is bool) &&
+               (!('decodedPayload' in request.resource.data) ||
+                request.resource.data.decodedPayload == null ||
+                (request.resource.data.decodedPayload is string &&
+                 request.resource.data.decodedPayload.size() <= 2048)) &&
+               // Un folio bloqueado para revisión siempre conserva el
+               // resultado de jsQR (null si no hubo decodificación).
+               (request.resource.data.status != 'revision_requerida' ||
+                (request.resource.data.keys()
+                   .hasAll(['decodeError', 'decodedPayload']) &&
+                 request.resource.data.decodeError == true));
+      }
+
+      // Validador completo compartido por CREATE y UPDATE: evita convertir un
+      // documento válido en uno corrupto mediante una actualización parcial.
+      function invIsValidDocument() {
+        return invHasOnlyAllowedFields() &&
+               request.resource.data.keys().hasAll(
+                 ['folio', 'monto', 'status', 'qrImageBase64',
+                  'importadoEn', 'importadoPor']) &&
+               // El ID del documento ES el folio: sin esto se podrían crear
+               // duplicados del mismo vale físico con IDs distintos.
+               request.resource.data.folio == folio &&
+               request.resource.data.folio is string &&
+               request.resource.data.folio.size() >= 1 &&
+               request.resource.data.folio.size() <= 16 &&
+               request.resource.data.folio.matches('^[0-9]+$') &&
+               (request.resource.data.monto in [200, 300, 500, 1000]) &&
+               (request.resource.data.status in
+                 ['disponible', 'revision_requerida', 'asignado',
+                  'canjeado', 'vencido']) &&
+               invValidVencimiento() &&
+               invValidDecodeMetadata() &&
+               // Imagen del QR: ~6KB por vale; el tope evita payloads gigantes.
+               request.resource.data.qrImageBase64 is string &&
+               request.resource.data.qrImageBase64.size() >= 1 &&
+               request.resource.data.qrImageBase64.size() <= 80000 &&
+               invNullableString('asignadoA', 100) &&
+               invNullableTimestamp('asignadoEn') &&
+               invNullableString('batchId', 64) &&
+               invNullableString('devueltoPorVale', 64) &&
+               invNullableString('asignadoValeId', 64) &&
+               request.resource.data.importadoEn is timestamp &&
+               request.resource.data.importadoPor is string &&
+               request.resource.data.importadoPor.size() >= 1 &&
+               request.resource.data.importadoPor.size() <= 100;
+      }
+
+      function invIsValidNew() {
+        return invIsValidDocument() &&
+               (request.resource.data.status in
+                 ['disponible', 'revision_requerida']) &&
+               ((request.resource.data.status == 'disponible' &&
+                 !('decodeError' in request.resource.data) &&
+                 !('decodedPayload' in request.resource.data)) ||
+                (request.resource.data.status == 'revision_requerida' &&
+                 request.resource.data.decodeError == true)) &&
+               request.resource.data.asignadoA == null &&
+               request.resource.data.asignadoEn == null &&
+               request.resource.data.batchId == null &&
+               // Un folio recién importado nunca ha sido devuelto.
+               !('devueltoPorVale' in request.resource.data) &&
+               request.resource.data.get('asignadoValeId', null) == null &&
+               request.resource.data.importadoEn == request.time;
+      }
+
+      // Aprobación manual: sólo desbloquea el status. decodeError y el payload
+      // permanecen inmutables como evidencia de la revisión.
+      function invIsApproval() {
+        return resource.data.status == 'revision_requerida' &&
+               request.resource.data.status == 'disponible' &&
+               request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['status']);
+      }
+
+      // El vale debe CREARSE en este lote, no ser un registro previo ni una
+      // copia. getAfter consulta documentos del lote; exists comprueba antes.
+      // No añadir lecturas externas por folio sin volver a probar MAX_VALES=20.
+      function invValeNuevoCorresponde(valeId) {
+        let despues = getAfter(/databases/$(database)/documents/vales/$(valeId)).data;
+        return !exists(/databases/$(database)/documents/vales/$(valeId)) &&
+               despues.esquema == 2 &&
+               despues.createdAt == request.time &&
+               despues.anulado == false &&
+               despues.folio == folio &&
+               despues.batchId == request.resource.data.batchId &&
+               despues.monto == resource.data.monto;
+      }
+
+      // Asignación normal desde el pool disponible, ligada al ID exacto.
+      function invIsAssignment() {
+        return resource.data.status == 'disponible' &&
+               request.resource.data.status == 'asignado' &&
+               request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['status', 'asignadoA', 'asignadoEn', 'batchId', 'asignadoValeId']) &&
+               request.resource.data.asignadoA is string &&
+               request.resource.data.asignadoA.size() >= 1 &&
+               request.resource.data.asignadoA.size() <= 100 &&
+               request.resource.data.asignadoEn is timestamp &&
+               request.resource.data.asignadoEn == request.time &&
+               request.resource.data.batchId is string &&
+               request.resource.data.batchId.size() >= 1 &&
+               request.resource.data.batchId.size() <= 64 &&
+               request.resource.data.asignadoValeId is string &&
+               request.resource.data.asignadoValeId.matches('^[A-Za-z0-9_-]{1,64}$') &&
+               invValeNuevoCorresponde(request.resource.data.asignadoValeId);
+      }
+
+      // La devolución tiene que corresponder a la asignación VIGENTE. El vale
+      // `valeId` debe, en este mismo lote, pasar de activo a anulado; y ser el
+      // dueño actual del folio: ID exacto, además de folio y lote. Si el vale
+      // no existe, .data falla y la regla deniega.
+      //
+      // Dos formas de demostrar que el vale es el dueño:
+      //  · esquema 2: asignadoValeId == ID del vale (sin cambios);
+      //  · histórico (vale sin 'esquema'): el folio no tiene asignadoValeId y
+      //    coinciden folio, batchId (string no vacío) y monto. Es la misma
+      //    condición que comprueba devolucionHistorica() del lado del vale.
+      function invDevolucionCorresponde(valeId) {
+        let antes = get(/databases/$(database)/documents/vales/$(valeId)).data;
+        let despues = getAfter(/databases/$(database)/documents/vales/$(valeId)).data;
+        return antes.get('anulado', false) != true &&
+               despues.get('anulado', false) == true &&
+               antes.get('folio', null) == folio &&
+               antes.get('batchId', null) != null &&
+               antes.get('batchId', null) == resource.data.batchId &&
+               ((resource.data.get('asignadoValeId', null) == valeId &&
+                 antes.get('esquema', null) == 2) ||
+                (resource.data.get('asignadoValeId', null) == null &&
+                 !('esquema' in antes) &&
+                 antes.batchId is string &&
+                 antes.batchId.size() > 0 &&
+                 antes.get('monto', null) == resource.data.monto));
+      }
+
+      // Al anular un registro, el vale asignado vuelve al inventario. Sólo
+      // dentro del lote que anula al vale dueño de la asignación vigente: una
+      // devolución suelta, o desde un vale viejo cuyo folio ya se reasignó,
+      // se rechaza.
+      function invIsReturn() {
+        return resource.data.status == 'asignado' &&
+               request.resource.data.status == 'disponible' &&
+               request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['status', 'asignadoA', 'asignadoEn', 'batchId',
+                           'devueltoPorVale', 'asignadoValeId']) &&
+               request.resource.data.asignadoA == null &&
+               request.resource.data.asignadoEn == null &&
+               request.resource.data.batchId == null &&
+               request.resource.data.asignadoValeId == null &&
+               request.resource.data.devueltoPorVale is string &&
+               request.resource.data.devueltoPorVale.matches('^[A-Za-z0-9_-]{1,64}$') &&
+               invDevolucionCorresponde(request.resource.data.devueltoPorVale);
+      }
+
+      // UPDATE: los datos físicos y el resultado de jsQR son inmutables; sólo
+      // se aceptan las tres transiciones usadas por la aplicación.
+      function invIsValidUpdate() {
+        return invIsValidDocument() &&
+               (invIsApproval() || invIsAssignment() || invIsReturn());
+      }
+
+      // Lectura pública: la app necesita el QR y las existencias.
+      allow read: if true;
+
+      // 'create' sólo aplica si el documento NO existe: reimportar el mismo
+      // folio es un 'update', que invIsValidUpdate() rechaza al cambiar campos
+      // congelados.
+      allow create: if invIsValidNew();
+      allow update: if invIsValidUpdate();
+
+      // Un vale físico importado no se borra: se marca 'canjeado' o 'vencido'.
+      allow delete: if false;
+    }
+
+    // Todo lo demás: denegado por defecto.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

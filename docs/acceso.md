@@ -43,8 +43,14 @@ de acceso a datos, así que no se puede saber si alguien lo hizo.
 3. En ~1 minuto nadie lee ni escribe desde la app (tampoco los operadores).
    Los datos no se tocan. El respaldo con gcloud sigue funcionando (no pasa por
    las reglas).
-4. Mientras dure: los vales de papel se siguen entregando y se apuntan; al
-   volver, se registran con **«¿Vale de fecha anterior?»**.
+4. Mientras dure, la app **no muestra QR ni asigna folios**. Si hay que
+   entregar vales, apuntar en papel folio, persona, monto y fecha. Ojo: al
+   volver, «¿Vale de fecha anterior?» asigna el **siguiente folio disponible**
+   de esa denominación (el número más bajo sin vencer), no necesariamente el
+   que se entregó; para
+   que coincidan hay que entregar en ese mismo orden o registrar el folio
+   exacto con una función que hoy no existe. Lo más seguro es que la pausa
+   dure poco.
 5. La pausa termina al publicar F1 (sección 5). **No** se sale de la pausa
    volviendo a las reglas anteriores (eso reabre la lectura pública).
 
