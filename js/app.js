@@ -3223,6 +3223,7 @@ function valesParaExcel() {
     folio: v.folio || null,
     vehiculo: typeof v.vehiculo === "string" ? v.vehiculo : "",
     anulado: !!v.anulado,
+    anuladoPor: v.anulado && typeof v.anuladoPor === "string" ? v.anuladoPor : "",
     notas: v.notas || "",
   }));
 }
