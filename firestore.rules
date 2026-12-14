@@ -97,12 +97,12 @@ service cloud.firestore {
     // abiertas de una cuenta (teléfono perdido o robado) se sube su valor a
     // «ahora» y se despliegan las reglas: en ~1 minuto se rechazan sus tokens,
     // incluido el que siga vigente, y la persona vuelve a entrar con su
-    // contraseña. Los marcadores UID-PENDIENTE-* NO son UID válidos (llevan
-    // guiones): mientras no se sustituyan por los reales, nadie tiene acceso.
+    // contraseña. Son las dos cuentas de operador de Firebase Authentication
+    // (nombres y correos sólo en Console, nunca aquí).
     function operadores() {
       return {
-        'UID-PENDIENTE-OPERADOR-1': 0,
-        'UID-PENDIENTE-OPERADOR-2': 0
+        'KfGzXhPmwZMe3h1eTaTw0rBKu2E2': 0,
+        'FS4w6mJzCSecL1X35uGsIHcu63t1': 0
       };
     }
 
