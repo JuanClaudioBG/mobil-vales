@@ -222,8 +222,8 @@ con **[autorización]** toca producción y se pide por separado.
 
 | Paso | Acción | Comprobación |
 | --- | --- | --- |
-| 5.0 | **[autorización]** Respaldo cifrado de producción (`docs/respaldo.md`). Con la pausa los datos no cambian: la foto es exacta. | `verificar.mjs` OK y restauración de prueba en el emulador. |
-| 5.0b | Probar la app en el iPhone real con la vista previa por https (sección 6). | Alta, PIN, registro y QR en el icono instalado. |
+| 5.0 | **[autorización]** Respaldo cifrado de producción (`docs/respaldo.md`). Con la pausa los datos no cambian: la foto es exacta. | `verificar.mjs` OK y restauración de prueba en el emulador. **Hecho el 13 dic 2026, 21:38 CST** (771 vales, 710 folios). |
+| 5.0b | Probar la app en el iPhone real con la vista previa por https (sección 6). | Alta, PIN, registro y QR en el icono instalado. **Hecho el 13 dic 2026**; queda pendiente el QR en el selector de apps (§9). |
 
 **El día del corte (30–45 min, los dos operadores disponibles):**
 
@@ -242,6 +242,16 @@ con **[autorización]** toca producción y se pide por separado.
 exactamente el archivo, (b) el Rules Playground (3.5) y (c) el alta: si el
 historial carga con la cuenta del operador, R2 está activa. Si a los 2 minutos
 sigue sin cargar, esperar hasta 10 minutos antes de concluir nada.
+
+**Desde dónde se despliega.** Sólo desde `f1-autenticacion` (o desde `main`
+una vez fusionada) y siempre nombrando el proyecto (`--project mobil-vales`):
+no hay `.firebaserc`, así que sin ese parámetro el CLI no despliega. Todas las
+demás ramas y carpetas de trabajo (`main` antes de fusionar, `fix/*`, `ui/*`,
+`agent/*`, `f0-*` y sus copias en `origin`) llevan el `firestore.rules`
+público: **nunca** se despliega desde ellas. Si al fusionar una rama antigua
+hay conflicto en `firestore.rules`, se conserva R2, nunca la versión de la
+rama. `tests/verify-reglas-sin-publicas.mjs` falla si la rama lleva reglas
+públicas, un `.firebaserc` o un `firebase.json` que despliegue otro archivo.
 
 **Orden obligatorio: reglas (5.3) antes que app (5.4).** Con las reglas
 anteriores, la app nueva no puede guardar: escribe `registradoPorUid`, que esas
@@ -318,7 +328,8 @@ Firestore, uno de Authentication y servidores locales:
   registro con autoría, anulación con PIN, históricos, revocación, cuenta
   ajena rechazada).
 - **Estáticas:** `verify-sin-secretos` (sin PIN, correos ni emuladores en lo
-  publicado).
+  publicado) y `verify-reglas-sin-publicas` (esta rama no puede desplegar
+  reglas públicas: ver §5, «Desde dónde se despliega»).
 
 ---
 
@@ -358,6 +369,9 @@ y conserva su PIN.
 - Las copias de QR que ya existen fuera de Firestore no se pueden revocar:
   imágenes descargadas o compartidas (Fotos, WhatsApp, Archivos) y lo que
   alguien haya leído mientras las reglas eran públicas.
-- La captura de la vista de apps recientes del iPhone: la app tapa su contenido
-  al pasar a segundo plano (`body.privacidad`), pero iOS puede tomar la captura
-  antes. Hay que comprobarlo en el iPhone real (vista previa por https).
+- **Mejora de privacidad pendiente: el QR se ve en el selector de apps del
+  iPhone.** La app tapa su contenido al pasar a segundo plano
+  (`body.privacidad`), pero en la prueba física del 13 dic 2026 la miniatura
+  del selector siguió mostrando el QR: iOS la toma antes. Se decidió no
+  retrasar la publicación por esto ni cambiarlo en esta fase. Mientras tanto,
+  conviene cerrar el QR antes de cambiar de app.

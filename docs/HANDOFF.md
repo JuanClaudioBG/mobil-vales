@@ -13,12 +13,25 @@
 - **WebKit y la consulta de existencias:** el stream de Firestore se atasca con
   documentos grandes (QR ~18 KB). Medido: HTTP/1.1 0/6, HTTP/2 2/5 con la
   detección automática; 9/9 con `experimentalForceLongPolling` (y 5/5 con la app
-  real); Chromium bien con ambos. La app pasa a long polling forzado (commit
-  aparte, pendiente de aprobación y de prueba en el iPhone real).
+  real); Chromium bien con ambos. La app pasa a long polling forzado
+  (`7f88332`), **aprobado** el 13 dic tras la prueba en el iPhone físico.
   Diagnóstico: `VALES_PASARELA_TRAZA=1` en la pasarela https.
 - **Vista previa en el iPhone:** `herramientas/vista-previa/iphone-https.mjs`
   (red local, IP del iPhone en lista, rutas de administración bloqueadas, CSP
   sin Google, autoridad local limitada a la IP y sin clave).
+- **Prueba física en iPhone (13 dic, vista previa por https):** bien el inicio
+  de sesión, el PIN, el registro con asignación de folio, la anulación con
+  devolución al inventario, el QR, las existencias sin retrasos, la
+  persistencia de sesión y el bloqueo por inactividad y segundo plano.
+  **Mejora de privacidad pendiente (no bloquea la publicación):** el QR se ve
+  en la miniatura del selector de apps (`docs/acceso.md` §9).
+- **Respaldo cifrado** de producción el 13 dic, 21:38 CST: 771 vales y 710
+  folios, verificado y restaurado en un emulador (`docs/respaldo.md`).
+- Inventario: «Importado por» y «Aprobado por» bajo el estado; Excel: columna
+  «Anulado por» en el Detalle.
+- **Sólo `f1-autenticacion` tiene reglas seguras:** todas las demás ramas y
+  carpetas de trabajo llevan las públicas. Desplegar sólo desde esta rama
+  (`docs/acceso.md` §5); lo vigila `tests/verify-reglas-sin-publicas.mjs`.
 - `verificar.mjs` ya no muestra folios ni IDs en la terminal (detalle en
   `avisos-coherencia.txt` dentro del respaldo cifrado). La consola de la app
   tampoco registra folios.
