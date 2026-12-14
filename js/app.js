@@ -2267,8 +2267,6 @@ function montoCelda(monto) {
   return typeof n === "number" && Number.isFinite(n) ? "$" + n.toLocaleString("es-MX") : "—";
 }
 
-/* Etiqueta de un vale anulado en el Historial, con la fecha de anulación si
-   quedó guardada (los anulados antiguos pueden no tener anuladoEn). */
 // Vehículo de la entrega bajo el nombre (sólo si el vale lo trae; los
 // anteriores y los de otros receptores no muestran nada).
 function vehiculoHtml(v) {
@@ -2277,12 +2275,15 @@ function vehiculoHtml(v) {
     : "";
 }
 
+/* Etiqueta de un vale anulado en el Historial, con la fecha y quién lo anuló si
+   quedaron guardados (los anulados antiguos pueden no tener anuladoEn ni anuladoPor). */
 function anuladoHtml(v) {
   const d = toDate(v.anuladoEn);
   const fecha = d
     ? " · " + d.toLocaleDateString("es-MX", { day: "2-digit", month: "short", year: "numeric" })
     : "";
-  return `<span class="hist-anulado">Anulado${escapeHtml(fecha)}</span>`;
+  const quien = typeof v.anuladoPor === "string" && v.anuladoPor.trim() ? ` · por ${v.anuladoPor.trim()}` : "";
+  return `<span class="hist-anulado">Anulado${escapeHtml(fecha + quien)}</span>`;
 }
 
 function renderHistorial() {

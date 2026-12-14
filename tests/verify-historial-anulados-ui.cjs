@@ -40,7 +40,7 @@ const base = {registradoPor:'Operador ficticio', createdAt: dia(0)};
 const history = [
   {id:'v1', folio:'117700', qrCode:'COMBUSA-117700', nombre:'Vigente Uno', categoria:'Empleado', monto:500, fechaVale:dia(0), ...base},
   {id:'v2', folio:'117701', qrCode:'COMBUSA-117701', nombre:'Vigente Dos', categoria:'Empleado', monto:200, fechaVale:dia(1), ...base},
-  {id:'a1', folio:'117702', qrCode:'COMBUSA-117702', nombre:'Anulado Con Fecha', categoria:'Empleado', monto:1000, fechaVale:dia(1), anulado:true, anuladoEn, ...base},
+  {id:'a1', folio:'117702', qrCode:'COMBUSA-117702', nombre:'Anulado Con Fecha', categoria:'Empleado', monto:1000, fechaVale:dia(1), anulado:true, anuladoEn, ...base, anuladoPor:'Operador <b>Dos</b>', anuladoPorUid:'uidFicticioOperadorDos0000002'},
   {id:'a2', qrCode:'LEGACY-A2', nombre:'Anulado Antiguo', categoria:'Empleado', monto:300, fechaVale:dia(2), anulado:true, ...base},
   {id:'a3', folio:'117703', qrCode:'COMBUSA-117703', nombre:'Anulado Otro Mes', categoria:'Empleado', monto:500, fechaVale:otroMes, anulado:true, ...base},
   {id:'a4', folio:'117704', qrCode:'COMBUSA-117704', nombre:'Anulado Familia', categoria:'Familia', monto:200, fechaVale:dia(0), anulado:true, ...base},
@@ -108,7 +108,8 @@ export function updateDoc(){window.__writes++;throw new Error('Escrituras prohib
       assert.equal(await anuladas.locator('.btn-ver').count(),3,'todas se pueden Ver');
       assert.equal(await page.locator('#vales-body .btn-anular').count(),2,'los vigentes conservan Anular');
       const conFecha=anuladas.filter({hasText:'Anulado Con Fecha'});
-      assert.match(await conFecha.locator('.hist-anulado').innerText(),/^Anulado · 12 nov\.? 2026$/);
+      assert.match(await conFecha.locator('.hist-anulado').innerText(),/^Anulado · 12 nov\.? 2026 · por Operador <b>Dos<\/b>$/,'fecha y quién anuló (texto, sin HTML)');
+      assert.equal(await conFecha.locator('.hist-anulado b').count(),0,'el nombre se escapa');
       assert.equal(await anuladas.filter({hasText:'Anulado Antiguo'}).locator('.hist-anulado').innerText(),'Anulado','sin anuladoEn no inventa fecha');
       // Atenuada: el texto de la fila usa el gris de la app y el monto va tachado.
       const estilo=await conFecha.locator('.hist-monto').evaluate(el=>({color:getComputedStyle(el).color,deco:getComputedStyle(el).textDecorationLine}));
