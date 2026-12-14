@@ -330,6 +330,72 @@ async function ocultar(page, oculto) {
       await context.close();
     });
 
+    console.log('\n== Recargas: no saltan el PIN ni los bloqueos, no reinician errores, no alargan la sesión ==');
+    await caso('recargar no alarga la sesión: la inactividad cuenta desde el último uso real', async () => {
+      const { page, context } = await abrir(browser, { semilla: [acceso.sesionAbierta({ desbloqueada: false })], reloj: true });
+      await page.goto(base);
+      await visible(page, '#pin-form');
+      await page.fill('#pin-input', PIN);
+      await page.waitForSelector('#app-screen:not([hidden])');
+      await page.clock.fastForward('04:00');
+      await page.reload();
+      await page.waitForSelector('#app-screen:not([hidden])');
+      assert.equal(await page.locator('#pin-screen').isHidden(), true, 'a los 4 min, recargar entra sin PIN');
+      await page.clock.fastForward('01:15');
+      await page.waitForFunction(() => document.getElementById('pin-screen').classList.contains('pin-screen--bloqueo'), null, { timeout: 5000 });
+      assert.ok(await bloqueado(page), 'se bloquea a los 5 min del último uso, no a los 5 min de la recarga');
+      await page.reload();
+      await visible(page, '#pin-form');
+      assert.equal(await page.locator('#app-screen').isHidden(), true, 'y recargar después tampoco lo salta');
+      await context.close();
+    });
+
+    await caso('recargar con la app bloqueada (🔒) pide el PIN y no lee nada', async () => {
+      const { page, context } = await abrir(browser, { semilla: [acceso.sesionAbierta()] });
+      await page.goto(base);
+      await page.waitForSelector('#app-screen:not([hidden])');
+      await page.click('#btn-bloquear');
+      await visible(page, '#pin-form');
+      await page.reload();
+      await visible(page, '#pin-form');
+      assert.equal(await page.locator('#app-screen').isHidden(), true);
+      assert.equal(await page.evaluate(() => window.__lecturas || 0), 0, 'sin PIN no se lee nada');
+      await context.close();
+    });
+
+    await caso('recargar tras 60 s o más en segundo plano pide el PIN', async () => {
+      const { page, context } = await abrir(browser, { semilla: [acceso.sesionAbierta({ desbloqueada: false })], reloj: true });
+      await page.goto(base);
+      await visible(page, '#pin-form');
+      await page.fill('#pin-input', PIN);
+      await page.waitForSelector('#app-screen:not([hidden])');
+      await ocultar(page, true);
+      await page.clock.fastForward('01:05');
+      await page.reload(); // como iOS al descartar la página y volver a cargarla
+      await visible(page, '#pin-form');
+      assert.equal(await page.locator('#app-screen').isHidden(), true);
+      await context.close();
+    });
+
+    await caso('recargar no reinicia los errores del PIN', async () => {
+      const { page, context } = await abrir(browser, { semilla: [acceso.sesionAbierta({ desbloqueada: false })] });
+      const fallos = () => page.evaluate((u) => JSON.parse(localStorage.getItem('vales_pin_v1:' + u)).fallos, OPERADOR.uid);
+      await page.goto(base);
+      await visible(page, '#pin-form');
+      for (const [i, p] of [[1, '1111'], [2, '2222']]) {
+        await page.fill('#pin-input', p);
+        await page.waitForFunction(() => document.getElementById('pin-input').value === '' && !document.getElementById('pin-error').hidden);
+        assert.equal(await fallos(), i);
+      }
+      await page.reload();
+      await visible(page, '#pin-form');
+      assert.equal(await fallos(), 2, 'la recarga conserva los errores');
+      await page.fill('#pin-input', '3333');
+      await page.waitForFunction(() => document.getElementById('pin-input').value === '' && !document.getElementById('pin-error').hidden);
+      assert.equal(await fallos(), 3, 'y el siguiente error suma');
+      await context.close();
+    });
+
     await caso('un 10.º error desde el bloqueo también cierra la sesión', async () => {
       const { page, context } = await abrir(browser, { semilla: [acceso.sesionAbierta()] });
       await page.goto(base);

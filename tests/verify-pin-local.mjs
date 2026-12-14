@@ -171,4 +171,101 @@ await test("registro dañado = sin PIN (fuerza volver a entrar con contraseña)"
   assert.equal(pin.tienePin(UID_A), false);
 });
 
+/* WebCrypto real con la derivación DETENIDA hasta que la prueba la suelte:
+   así se ve qué quedó guardado mientras «tarda» (lo que vería una recarga). */
+function criptoPausable() {
+  const real = globalThis.crypto;
+  const pendientes = [];
+  let usadas = 0;
+  return {
+    getRandomValues: (x) => real.getRandomValues(x),
+    subtle: {
+      importKey: (...a) => real.subtle.importKey(...a),
+      deriveBits: (...a) => {
+        usadas++;
+        return new Promise((ok, mal) => pendientes.push(() => real.subtle.deriveBits(...a).then(ok, mal)));
+      },
+    },
+    soltar: () => { while (pendientes.length) pendientes.shift()(); },
+    usadas: () => usadas,
+  };
+}
+
+console.log("\nRecargas y pestañas en paralelo\n");
+
+await test("el intento se anota ANTES de derivar: recargar a mitad no lo borra", async () => {
+  const a = almacen();
+  await crearPinLocal({ almacen: a }).guardar(UID_A, "2468");
+  const c = criptoPausable();
+  const pin = crearPinLocal({ almacen: a, cripto: c });
+  const enCurso = pin.verificar(UID_A, "1111");
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(c.usadas(), 1, "la derivación empezó");
+  assert.equal(pin.fallos(UID_A), 1, "mientras deriva, el intento ya cuenta (una recarga aquí no lo pierde)");
+  c.soltar();
+  assert.equal((await enCurso).resultado, "incorrecto");
+  assert.equal(pin.fallos(UID_A), 1, "y no se cuenta dos veces");
+});
+
+await test("intentos en paralelo (otra pestaña) cuentan uno por uno", async () => {
+  const a = almacen();
+  await crearPinLocal({ almacen: a }).guardar(UID_A, "2468");
+  const c = criptoPausable();
+  const pin = crearPinLocal({ almacen: a, cripto: c });
+  const intentos = ["1111", "2222", "3333", "4444"].map((p) => pin.verificar(UID_A, p));
+  await new Promise((r) => setTimeout(r, 0));
+  c.soltar();
+  const res = await Promise.all(intentos);
+  assert.deepEqual(res.map((x) => x.fallos), [1, 2, 3, 4]);
+  assert.equal(pin.fallos(UID_A), 4);
+});
+
+await test("en paralelo, al llegar a la espera los demás intentos ni se comprueban", async () => {
+  const a = almacen();
+  await crearPinLocal({ almacen: a }).guardar(UID_A, "2468");
+  const c = criptoPausable();
+  const pin = crearPinLocal({ almacen: a, cripto: c });
+  const intentos = ["1111", "2222", "3333", "4444", "5555", "2468", "6666"].map((p) => pin.verificar(UID_A, p));
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(c.usadas(), 5, "sólo 5 derivaciones: desde el 5.º hay espera");
+  c.soltar();
+  const res = await Promise.all(intentos);
+  assert.deepEqual(res.map((x) => x.resultado), ["incorrecto", "incorrecto", "incorrecto", "incorrecto", "incorrecto", "espera", "espera"]);
+  assert.ok(pin.esperaRestante(UID_A) > 0, "la espera del 5.º error sigue");
+});
+
+await test("contador ya en 10 (recarga durante el 10.º): cierra la sesión sin derivar", async () => {
+  const a = almacen();
+  await crearPinLocal({ almacen: a }).guardar(UID_A, "2468");
+  const k = `vales_pin_v1:${UID_A}`;
+  a.setItem(k, JSON.stringify({ ...JSON.parse(a.getItem(k)), fallos: MAX_FALLOS, esperaHasta: 0 }));
+  const c = criptoPausable();
+  const pin = crearPinLocal({ almacen: a, cripto: c });
+  const r = await pin.verificar(UID_A, "2468");
+  assert.equal(r.resultado, "cerrar-sesion", "ni siquiera el PIN correcto vale ya");
+  assert.equal(c.usadas(), 0);
+  assert.equal(pin.tienePin(UID_A), false, "PIN borrado");
+});
+
+await test("acertar en el 5.º intento no deja espera ni errores", async () => {
+  const a = almacen();
+  const r = reloj();
+  const pin = crearPinLocal({ almacen: a, ahora: r.ahora });
+  await pin.guardar(UID_A, "2468");
+  for (const p of ["1111", "2222", "3333", "4444"]) await pin.verificar(UID_A, p);
+  assert.equal((await pin.verificar(UID_A, "2468")).resultado, "ok");
+  assert.equal(pin.fallos(UID_A), 0);
+  assert.equal(pin.esperaRestante(UID_A), 0);
+});
+
+await test("sin poder anotar el intento no se comprueba el PIN", async () => {
+  const a = almacen();
+  await crearPinLocal({ almacen: a }).guardar(UID_A, "2468");
+  const soloLectura = { ...a, setItem: () => { throw new Error("QuotaExceededError"); } };
+  const c = criptoPausable();
+  const pin = crearPinLocal({ almacen: soloLectura, cripto: c });
+  await assert.rejects(pin.verificar(UID_A, "2468"), /QuotaExceeded/);
+  assert.equal(c.usadas(), 0, "no se derivó: sin registro no hay intento");
+});
+
 console.log(process.exitCode ? "\n✖ Hay fallos" : `\n✅ ${pass} comprobaciones del PIN local OK`);

@@ -124,20 +124,31 @@ export function crearPinLocal({ almacen, cripto = globalThis.crypto, ahora = () 
       if (!r) return { resultado: "sin-pin" };
       const espera = (r.esperaHasta || 0) - ahora();
       if (espera > 0) return { resultado: "espera", esperaMs: espera };
+      const previos = r.fallos || 0;
+      if (previos >= MAX_FALLOS) {
+        // Una recarga a mitad del 10.º intento dejó el contador lleno.
+        borrar(uid);
+        return { resultado: "cerrar-sesion", fallos: previos };
+      }
+
+      // El intento se ANOTA ANTES de derivar (la derivación tarda): ni recargar
+      // a mitad ni probar en paralelo desde otra pestaña lo deja sin contar.
+      // Si el PIN resulta correcto, se borra la cuenta de errores.
+      const fallos = previos + 1;
+      const esperaMs = ESPERAS_MS[fallos] || 0;
+      escribir(uid, { ...r, fallos, esperaHasta: esperaMs ? ahora() + esperaMs : 0 });
 
       const hash = await derivar(String(pin ?? ""), deBase64(r.sal), r.iter || ITERACIONES);
       if (esPinValido(String(pin ?? "")) && iguales(hash, deBase64(r.hash))) {
-        if (r.fallos || r.esperaHasta) escribir(uid, { ...r, fallos: 0, esperaHasta: 0 });
+        const actual = leer(uid) || r;
+        escribir(uid, { ...actual, fallos: 0, esperaHasta: 0 });
         return { resultado: "ok" };
       }
 
-      const fallos = (r.fallos || 0) + 1;
       if (fallos >= MAX_FALLOS) {
         borrar(uid);
         return { resultado: "cerrar-sesion", fallos };
       }
-      const esperaMs = ESPERAS_MS[fallos] || 0;
-      escribir(uid, { ...r, fallos, esperaHasta: esperaMs ? ahora() + esperaMs : 0 });
       return { resultado: "incorrecto", fallos, esperaMs };
     },
 

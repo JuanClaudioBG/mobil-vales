@@ -60,6 +60,7 @@ let ultimaActividad = Date.now();
 let ultimaMarca = 0;
 let ocultoDesde = 0;
 let reintentoEspera = null;
+let actividadHeredada = null; // última actividad REAL de la carga anterior (marca)
 
 const $ = (id) => document.getElementById(id);
 const PANELES = ["acceso-cargando", "login-form", "nombre-form", "pin-nuevo-form", "pin-form"];
@@ -89,16 +90,19 @@ function borrarMarca() {
   escribirSesion(MARCA, null);
 }
 /* ¿Esta pestaña se desbloqueó hace poco? Sólo así una recarga (p. ej. la
-   automática por versión nueva) no vuelve a pedir el PIN. */
+   automática por versión nueva) no vuelve a pedir el PIN. Devuelve la marca
+   (con la hora de la última actividad real) o null. */
 function marcaVigente(uid) {
   try {
     const m = JSON.parse(leerSesion(MARCA) || "null");
     const ahora = Date.now();
-    return Boolean(m) && m.uid === uid &&
+    const valida = Boolean(m) && m.uid === uid &&
+      Number.isFinite(m.actividad) && m.actividad <= ahora &&
       ahora - m.actividad < INACTIVIDAD_MS &&
       (!m.oculto || ahora - m.oculto < SEGUNDO_PLANO_MS);
+    return valida ? m : null;
   } catch (_) {
-    return false;
+    return null;
   }
 }
 
@@ -195,7 +199,10 @@ function siguientePaso() {
 
 function entrar() {
   estado = "dentro";
-  ultimaActividad = Date.now();
+  // Recargar NO cuenta como uso: si se entra por la marca, la inactividad se
+  // sigue contando desde la última actividad real de la carga anterior.
+  ultimaActividad = actividadHeredada ?? Date.now();
+  actividadHeredada = null;
   guardarMarca();
   quitarPantalla();
   pintarOperador();
@@ -230,7 +237,9 @@ async function alCambiarUsuario(u) {
   }
   usuario = u;
   if (entrado || estado === "nombre" || estado === "crear-pin") return; // renovación de token
-  if (recienAutenticado || marcaVigente(u.uid)) {
+  const marca = recienAutenticado ? null : marcaVigente(u.uid);
+  if (recienAutenticado || marca) {
+    actividadHeredada = marca ? marca.actividad : null;
     siguientePaso();
     return;
   }
@@ -303,7 +312,14 @@ function textoEspera(ms) {
  */
 export async function verificarPinLocal(valor) {
   if (!usuario) return { ok: false, mensaje: "No hay sesión abierta." };
-  const r = await pin.verificar(usuario.uid, String(valor || "").trim());
+  let r;
+  try {
+    r = await pin.verificar(usuario.uid, String(valor || "").trim());
+  } catch (err) {
+    // Sin poder anotar el intento no se comprueba nada (nunca se abre «a ciegas»).
+    console.error("[acceso] no se pudo comprobar el PIN:", err && err.name);
+    return { ok: false, mensaje: "No se pudo comprobar el PIN en este teléfono. Cierra la app y vuelve a abrirla." };
+  }
   switch (r.resultado) {
     case "ok":
       ultimaActividad = Date.now();
@@ -359,7 +375,10 @@ function comprobarInactividad() {
   if (estado === "dentro" && Date.now() - ultimaActividad >= INACTIVIDAD_MS) bloquearAhora();
 }
 function alOcultar() {
-  ocultoDesde = Date.now();
+  // Se conserva la PRIMERA hora en que se ocultó: un pagehide posterior (iOS
+  // descarta la página tras un rato en segundo plano) no debe «rejuvenecerla»,
+  // o al recargar parecería que estuvo fuera menos de 60 s.
+  if (!ocultoDesde) ocultoDesde = Date.now();
   if (entrado) document.body.classList.add("privacidad");
   if (estado === "dentro") guardarMarca();
 }
