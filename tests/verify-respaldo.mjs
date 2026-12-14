@@ -179,12 +179,17 @@ await test("verificar + restaurar en otro proyecto demo-: idéntico campo por ca
   assert.match(r.out, /Restauración OK/);
   assert.match(r.out, /inventario\s+restaurado y releído: 653 documentos/);
   assert.doesNotMatch(r.out, new RegExp(NOMBRE_FICTICIO));
+  assert.doesNotMatch(r.out, /\b9\d{5}\b/, "ningún folio en la salida de verificar");
 });
 
 await test("avisos de coherencia: inventario asignado a un vale anulado", () => {
   const r = correr(VERIFICAR, ["--respaldo", carpeta]);
   assert.equal(r.code, 0, r.out);
-  assert.match(r.out, /inventario 900002: asignado a V-ANULADO, que no es un vale activo/);
+  assert.match(r.out, /1 × folio asignado a un vale que no está activo con ese folio/);
+  assert.doesNotMatch(r.out, /900002|V-ANULADO/, "ni folios ni IDs en la terminal");
+  const detalle = fs.readFileSync(path.join(carpeta, "avisos-coherencia.txt"), "utf8");
+  assert.match(detalle, /folio 900002, vale V-ANULADO/, "el detalle queda junto al respaldo (imagen cifrada)");
+  assert.equal(fs.statSync(path.join(carpeta, "avisos-coherencia.txt")).mode & 0o077, 0, "sólo legible por el dueño");
   const e = correr(VERIFICAR, ["--respaldo", carpeta, "--estricto"]);
   assert.equal(e.code, 1, "--estricto convierte los avisos en fallo");
 });

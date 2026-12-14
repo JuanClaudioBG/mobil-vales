@@ -9,10 +9,12 @@
 //
 //  1. Integridad: SHA-256 de cada archivo (manifest y SHA256SUMS), recuentos y
 //     que cada línea sea un documento bien formado. Cualquier fallo → exit 1.
-//  2. Coherencia de los datos (sólo IDs y folios en la salida, nunca nombres):
-//     vales activos con folio ↔ inventario asignado a ese vale, folios
-//     repetidos, inventario sin QR. Son AVISOS (puede haber históricos); con
-//     --estricto también hacen fallar.
+//  2. Coherencia de los datos: vales activos con folio ↔ inventario asignado a
+//     ese vale, folios repetidos, inventario sin QR. Son AVISOS (puede haber
+//     históricos); con --estricto también hacen fallar. En la terminal sólo
+//     salen RECUENTOS por tipo: un folio puede servir para canjear un vale, así
+//     que el detalle (folios e IDs) se escribe en avisos-coherencia.txt dentro
+//     de la carpeta del respaldo, que vive en la imagen cifrada.
 //  3. Restauración de prueba (opcional): escribe la copia en un emulador LOCAL
 //     y en un proyecto demo-, la vuelve a leer y la compara campo por campo.
 //     Este script no tiene forma de hablar con producción: no pide
@@ -91,7 +93,7 @@ for (const [col, info] of Object.entries(manifest.colecciones)) {
       return;
     }
     if (docs.has(d.id)) {
-      console.error(`  ✖ ${col}: ID repetido ${d.id}.`);
+      console.error(`  ✖ ${col}: ID repetido (línea ${i + 1}).`); // el ID de inventario es el folio: no se muestra
       errores++;
     }
     docs.set(d.id, d);
@@ -114,7 +116,8 @@ const valor = (f) => {
   return f;
 };
 const campo = (d, k) => valor(d.fields[k]);
-const avisos = [];
+const avisos = []; // { tipo, detalle }: el tipo va a la terminal; el detalle, al archivo
+const aviso = (tipo, detalle) => avisos.push({ tipo, detalle });
 const vales = datos.vales || new Map();
 const inventario = datos.inventario || new Map();
 const foliosActivos = new Map();
@@ -122,30 +125,38 @@ for (const [id, v] of vales) {
   if (campo(v, "anulado") === true) continue;
   const folio = campo(v, "folio");
   if (typeof folio !== "string") continue;
-  if (foliosActivos.has(folio)) avisos.push(`folio ${folio} en dos vales activos: ${foliosActivos.get(folio)} y ${id}`);
+  if (foliosActivos.has(folio)) aviso("folio en dos vales activos", `folio ${folio}: vales ${foliosActivos.get(folio)} y ${id}`);
   else foliosActivos.set(folio, id);
   if (campo(v, "esquema") !== 2) continue;
   const inv = inventario.get(folio);
-  if (!inv) avisos.push(`vale ${id}: su folio ${folio} no está en el inventario`);
+  if (!inv) aviso("vale cuyo folio no está en el inventario", `vale ${id}, folio ${folio}`);
   else if (campo(inv, "status") !== "asignado" || campo(inv, "asignadoValeId") !== id) {
-    avisos.push(`vale ${id}: el folio ${folio} no figura asignado a este vale`);
+    aviso("vale cuyo folio no figura asignado a él", `vale ${id}, folio ${folio}`);
   }
 }
 for (const [folio, inv] of inventario) {
   const qr = campo(inv, "qrImageBase64");
-  if (typeof qr !== "string" || !qr) avisos.push(`inventario ${folio}: sin imagen de QR`);
+  if (typeof qr !== "string" || !qr) aviso("folio de inventario sin imagen de QR", `folio ${folio}`);
   const dueno = campo(inv, "asignadoValeId");
   if (campo(inv, "status") === "asignado" && typeof dueno === "string") {
     const v = vales.get(dueno);
     if (!v || campo(v, "anulado") === true || campo(v, "folio") !== folio) {
-      avisos.push(`inventario ${folio}: asignado a ${dueno}, que no es un vale activo con ese folio`);
+      aviso("folio asignado a un vale que no está activo con ese folio", `folio ${folio}, vale ${dueno}`);
     }
   }
 }
 if (avisos.length) {
-  console.log(`Coherencia: ${avisos.length} aviso(s):`);
-  for (const a of avisos.slice(0, 50)) console.log("  · " + a);
-  if (avisos.length > 50) console.log(`  … y ${avisos.length - 50} más`);
+  const porTipo = new Map();
+  for (const a of avisos) porTipo.set(a.tipo, (porTipo.get(a.tipo) || 0) + 1);
+  console.log(`Coherencia: ${avisos.length} aviso(s) por tipo (sin folios ni IDs en pantalla):`);
+  for (const [tipo, cuantos] of porTipo) console.log(`  · ${cuantos} × ${tipo}`);
+  const archivo = path.join(CARPETA, "avisos-coherencia.txt");
+  try {
+    fs.writeFileSync(archivo, avisos.map((a) => `${a.tipo}: ${a.detalle}`).join("\n") + "\n", { mode: 0o600 });
+    console.log(`  Detalle (con folios) junto al respaldo, dentro de la imagen cifrada: ${archivo}`);
+  } catch (_) {
+    console.log("  No se pudo escribir el detalle junto al respaldo (carpeta de sólo lectura).");
+  }
   if (ESTRICTO) fallar("Modo --estricto: hay avisos de coherencia.");
 } else {
   console.log("Coherencia: sin avisos (vales activos ↔ inventario, folios únicos, QR presentes).");
@@ -203,11 +214,13 @@ if (EMULADOR) {
       console.error(`  ✖ ${col}: restaurados ${leidos.size} de ${docs.size}.`);
       distintos++;
     }
+    let difieren = 0;
     for (const [id, d] of docs) {
-      if (JSON.stringify(normalizar(d.fields)) !== JSON.stringify(normalizar(leidos.get(id) || null))) {
-        console.error(`  ✖ ${col}/${id}: difiere tras restaurar.`);
-        distintos++;
-      }
+      if (JSON.stringify(normalizar(d.fields)) !== JSON.stringify(normalizar(leidos.get(id) || null))) difieren++;
+    }
+    if (difieren) {
+      console.error(`  ✖ ${col}: ${difieren} documento(s) difieren tras restaurar.`); // sin IDs: en inventario son folios
+      distintos += difieren;
     }
     console.log(`  ✓ ${col.padEnd(12)} restaurado y releído: ${leidos.size} documentos`);
   }
