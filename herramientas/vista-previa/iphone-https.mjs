@@ -182,6 +182,20 @@ async function configHttps() {
   return c.replace(/export const EMULADORES = \{[^}]*\};/, "export const EMULADORES = { auth: location.origin, firestore: location.host, ssl: true };");
 }
 
+// El icono de prueba en la pantalla de inicio se llama «Vales prueba» (y la pestaña
+// «PRUEBA · …») para no confundirlo con el de producción, que se llama «Vales».
+async function indexPrueba() {
+  const r = await fetch(`http://127.0.0.1:${LOCAL.web}/index.html`);
+  if (!r.ok) throw new Error(`la vista previa respondió ${r.status} a index.html`);
+  const html = await r.text();
+  const nombre = /<meta name="apple-mobile-web-app-title" content="[^"]*" \/>/;
+  const titulo = /<title>([^<]*)<\/title>/;
+  if (!nombre.test(html) || !titulo.test(html)) throw new Error("index.html de la vista previa no es el esperado");
+  return html
+    .replace(nombre, '<meta name="apple-mobile-web-app-title" content="Vales prueba" />')
+    .replace(titulo, "<title>PRUEBA · $1</title>");
+}
+
 // HTTP/2 como Firestore en producción (con HTTP/1.1 de respaldo). Por HTTP/1.1, el
 // canal de Firestore se atasca en WebKit con respuestas grandes (ver docs/HANDOFF.md).
 const servidor = http2.createSecureServer({
@@ -213,6 +227,15 @@ const servidor = http2.createSecureServer({
       return rechazar(res, 502, e.message, ruta);
     }
   }
+  if (ruta === "/" || ruta === "/index.html") {
+    try {
+      const cuerpo = await indexPrueba();
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Content-Security-Policy": CSP, "X-Content-Type-Options": "nosniff" });
+      return res.end(req.method === "HEAD" ? undefined : cuerpo);
+    } catch (e) {
+      return rechazar(res, 502, e.message, ruta);
+    }
+  }
   return reenviar(req, res, LOCAL.web, ruta);
 });
 servidor.setTimeout(0); // el canal de Firestore se queda abierto
@@ -234,6 +257,7 @@ for (const [nombre, puerto] of Object.entries(LOCAL)) {
   if (!vivo) fallar(`La vista previa no está corriendo (${nombre}, 127.0.0.1:${puerto}). Arráncala primero: node herramientas/vista-previa/vista-previa.mjs`);
 }
 await configHttps().catch((e) => fallar(e.message));
+await indexPrueba().catch((e) => fallar(e.message));
 servidor.listen(PUERTO, IP_MAC, () => {
   console.log(`
 Pasarela HTTPS lista:  https://${IP_MAC}:${PUERTO}
@@ -248,9 +272,9 @@ En el iPhone (una sola vez):
   3. Ajustes → General → Información → Ajustes de confianza de certificados →
      activa «Vista previa vales». Sólo vale para la IP ${IP_MAC} y caduca en 30 días.
   4. En Safari abre https://${IP_MAC}:${PUERTO} — para probar el icono: Compartir →
-     «Agregar a pantalla de inicio».
+     «Agregar a pantalla de inicio» (se llama «Vales prueba»).
   Al terminar: Ajustes → General → VPN y gestión de dispositivos → quitar el perfil,
-  y borra el icono de prueba.
+  y borra el icono «Vales prueba» (no el de producción, «Vales»).
 
 Ctrl+C detiene la pasarela (la vista previa sigue).`);
 });

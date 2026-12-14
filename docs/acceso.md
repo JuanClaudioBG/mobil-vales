@@ -292,7 +292,12 @@ en la IP privada de la Mac y:
 
 El certificado lo firma una autoridad local limitada a la IP de la Mac (30
 días) cuya clave se borra al firmar. La pasarela explica cómo instalarla en el
-iPhone (AirDrop → Perfil → Confianza) y cómo quitarla al terminar.
+iPhone (AirDrop → Perfil → Confianza) y cómo quitarla al terminar. Si la IP de
+la Mac cambia, genera un certificado nuevo y hay que volver a instalarlo.
+
+El icono de prueba se llama **«Vales prueba»** (la pasarela cambia el nombre de
+la página) y guarda su sesión aparte del icono de producción, «Vales», que no
+se toca. Al terminar se borra sólo «Vales prueba».
 
 ---
 
