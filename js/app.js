@@ -1867,7 +1867,7 @@ async function valeParaModal(v) {
       // No se pudo LEER. No es que el vale ni su QR hayan desaparecido, así
       // que el mensaje tiene que ser otro: antes se confundían los dos casos
       // y un bache de red hacía creer que el QR se había perdido.
-      console.error("[vales] no se pudo leer el QR del folio", modelo.folio, err);
+      console.error("[vales] no se pudo leer el QR de un folio:", err); // sin el folio: puede servir para canjear
       modelo.avisoQr =
         "No se pudo leer el inventario (revisa la conexión e inténtalo de nuevo). " +
         "El folio de abajo es el original del vale.";

@@ -693,7 +693,8 @@ async function importarPdf(file) {
       (detalle ? `\n${detalle}` : "") +
       (avisos.length ? `\n⚠️ ${avisos.join(" · ")}` : "")
   );
-  if (problemas.length) console.warn("[inventario] vales ilegibles:", problemas);
+  // Sólo cuántos: el detalle lleva folios (se muestra en pantalla, no en la consola).
+  if (problemas.length) console.warn("[inventario] vales ilegibles:", problemas.length);
 
   deps.showToast(
     `✅ ${guardados} importados · ${requierenRevision} requieren revisión`
