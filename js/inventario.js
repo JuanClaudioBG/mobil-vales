@@ -890,12 +890,18 @@ function renderTabla() {
             String(v.folio)
           )}">Aprobar</button>`
         : "—";
+    // Quién importó y quién aprobó, sólo si quedó guardado (los folios
+    // anteriores a las cuentas no lo tienen).
+    const autoria = [["Importado por", v.importadoPor], ["Aprobado por", v.aprobadoPor]]
+      .filter(([, quien]) => typeof quien === "string" && quien.trim())
+      .map(([titulo, quien]) => `<span class="inv-autoria">${titulo}: ${escapeHtml(quien.trim())}</span>`)
+      .join("");
     tr.innerHTML =
       `<td class="inv-folio">${escapeHtml(formatFolio(v.folio))}</td>` +
       `<td class="num">${money(v.monto)}</td>` +
       `<td><span class="badge badge--${status}">${escapeHtml(
         STATUS_LABELS[status] || capitalize(status)
-      )}</span><span class="inv-vencimiento">${v.vencimiento ? `Vence: ${escapeHtml(v.vencimiento)}` : "Sin fecha de vencimiento"}</span>${vencePronto(v) ? '<span class="inv-vence-pronto">Vence en los próximos 15 días</span>' : ""}</td>` +
+      )}</span><span class="inv-vencimiento">${v.vencimiento ? `Vence: ${escapeHtml(v.vencimiento)}` : "Sin fecha de vencimiento"}</span>${vencePronto(v) ? '<span class="inv-vence-pronto">Vence en los próximos 15 días</span>' : ""}${autoria}</td>` +
       `<td class="${payload === "—" ? "inv-aux-empty" : ""}"><code class="inv-decoded-payload">${escapeHtml(payload)}</code></td>` +
       `<td class="${String(v.asignadoA || "").trim() ? "" : "inv-aux-empty"}">${escapeHtml(v.asignadoA || "—")}</td>` +
       `<td class="${asignadoEn === "—" ? "inv-aux-empty" : ""}">${asignadoEn}</td>` +

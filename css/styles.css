@@ -2660,6 +2660,7 @@ tr.inv-row--vencido td {
 }
 
 .inv-vencimiento { display: block; margin-top: 0.35rem; color: var(--muted); }
+.inv-autoria { display: block; margin-top: 0.2rem; color: var(--muted); font-size: 0.85em; }
 .inv-vence-pronto { display: block; margin-top: 0.35rem; color: #ffd79c; font-weight: 600; }
 @media (max-width: 768px) {
   #view-inventario .table-wrap { overflow-x: hidden; }

@@ -32,6 +32,7 @@ function day(offset){const d=new Date();d.setDate(d.getDate()+offset);return [d.
 const inventory=[{folio:'007765',monto:200,vencimiento:day(15)},{folio:'117700',monto:500,vencimiento:day(-1)},{folio:'117701',monto:300,vencimiento:null}].map(v=>({...v,status:'disponible',importadoEn:Timestamp.now(),importadoPor:'Operador ficticio'}));
 const history = [{folio:'117700',nombre:'Mariana Ejemplo con Apellidos Largos de Prueba',categoria:'Empleado',monto:500,registradoPor:'Operador ficticio',notas:'Entrega de prueba',fechaVale:Timestamp.now(),createdAt:Timestamp.now(),qrCode:'COMBUSA-117700'}, {nombre:'Persona Histórica',categoria:'Familia',monto:200,registradoPor:'Operador ficticio',fechaVale:Timestamp.now(),createdAt:Timestamp.now(),qrCode:'LEGACY-DEMO'}];
 inventory.push({folio:'117702',monto:500,status:'asignado',vencimiento:null,asignadoA:'Persona de prueba',asignadoEn:Timestamp.now(),importadoEn:Timestamp.now()});
+inventory[2].aprobadoPor='Operador <b>Dos</b>'; // se aprobó tras revisión; el HTML debe salir escapado
 function rows(q){let a=q.col==='inventario'?inventory:history;for(const c of q.cons||[]){if(c.f)a=a.filter(d=>d[c.f]===c.v);if(c.n)a=a.slice(0,c.n)}return a}
 async function delay(){await new Promise(r=>setTimeout(r,150));while(window.__holdCounts)await new Promise(r=>setTimeout(r,20))}
 export async function getCountFromServer(q){window.__counts++;await delay();if(window.__failCounts)throw Object.assign(new Error('Fallo ficticio'),{code:'permission-denied'});return {data:()=>({count:rows(q).length})}}
@@ -78,6 +79,13 @@ export function updateDoc(){window.__writes++;throw new Error('Escrituras prohib
       assert.equal(await assigned.locator('td:nth-child(5)').innerText(),'Persona de prueba');
       assert.equal(await assigned.locator('td:nth-child(6)').isVisible(),true);
       assert.notEqual(await assigned.locator('td:nth-child(6)').innerText(),'—');
+      // Quién importó y quién aprobó: sólo cuando quedó guardado, y escapado.
+      assert.equal(await page.locator('#inv-body .inv-autoria').filter({hasText:'Importado por: Operador ficticio'}).count(),3);
+      const approved=page.locator('#inv-body tr').filter({hasText:'117,701'});
+      assert.equal(await approved.locator('.inv-autoria').nth(1).innerText(),'Aprobado por: Operador <b>Dos</b>');
+      assert.equal(await page.locator('#inv-body b').count(),0);
+      assert.equal(await page.locator('#inv-body .inv-autoria').filter({hasText:'Aprobado por'}).count(),1);
+      assert.equal(await assigned.locator('.inv-autoria').count(),0);
       const search=await page.locator('#inv-buscar').boundingBox();
       const imports=await page.locator('#inv-filtro-lote').boundingBox();
       assert.ok(search.y<imports.y);
