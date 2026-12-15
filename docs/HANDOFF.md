@@ -1,3 +1,13 @@
+# Traspaso: F2 — espacios Spectro y Personal (14 dic 2026)
+
+- Detalle, publicación y recuperación: `docs/espacios.md`.
+- Personal empieza vacío y con la importación cerrada hasta el **registro
+  inicial** de los QR de Spectro anteriores a F2 (requiere autorización y un
+  respaldo nuevo; herramienta `herramientas/registro/registrar.mjs`).
+- Vuelta atrás: app primero (revert sin forzar) y, si hiciera falta, reglas
+  R2 (`tests/fixtures/reglas-r2-f1.rules`). Emergencia: la pausa. Nunca las
+  reglas públicas.
+
 # Traspaso: corte a F1 en producción (14 dic 2026)
 
 - **F1 publicada** el 14 dic 2026, 17:36 CST, adelantada porque hacía falta
