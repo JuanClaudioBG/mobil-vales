@@ -1,8 +1,9 @@
 # Acceso con cuentas (F1): contención, alta, publicación y rollback
 
 Este documento acompañó a la rama `f1-autenticacion`. **F1 está publicada y
-operativa desde el 14 dic 2026** y desde ese mismo día rigen las reglas de F2
-(ruleset `240c94b0…`), que conservan este modelo de acceso. Estado vigente:
+operativa desde el 14 dic 2026**. Desde ese día rigen las reglas de F2, que
+conservan este modelo de acceso: primero el ruleset `240c94b0…` y, desde el
+15 dic, `a35729bf…`, que sólo añade la categoría «Titular» en Personal. Estado vigente:
 `docs/HANDOFF.md`. Cada paso que toca producción (Firebase Console, reglas,
 GitHub Pages) lo hace el propietario del proyecto, con autorización.
 
@@ -28,8 +29,9 @@ protege los datos son la cuenta y las reglas.
 
 ## 2. Contención urgente (antes de publicar F1)
 
-> **Estado actual: reglas F2** (ruleset `240c94b0-464c-4a4a-800f-3b911e576f6a`,
-> 14 dic 2026, 19:04 CST), con el mismo acceso por cuenta. Vuelta atrás:
+> **Estado actual: reglas F2 con «Titular»** (ruleset
+> `a35729bf-c4e9-42df-b728-3121e9928f96`, 15 dic 2026, 12:23 CST), con el mismo
+> acceso por cuenta. Antes: `240c94b0-464c-4a4a-800f-3b911e576f6a` (14 dic, 19:04 CST). Vuelta atrás:
 > `docs/espacios.md`, «Recuperación».
 >
 > **F1 PUBLICADA el 14 dic 2026, 17:36 CST.** Reglas R2 (ruleset

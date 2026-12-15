@@ -8,8 +8,8 @@ ninguna auditoría: los resultados están aquí.
 
 | Pieza | Estado |
 | --- | --- |
-| Reglas de Firestore | **F2**: ruleset `240c94b0-464c-4a4a-800f-3b911e576f6a` (= `firestore.rules`, SHA-256 `97a077be…`), publicadas el 14 dic 2026 a las 19:04 CST. Sin cuenta, todo da 403. |
-| App (GitHub Pages) | Publicada: `version.json` = `2026-12-14-2`. **Preparada sin publicar:** `2026-12-15-1`, con el beneficiario predeterminado y la categoría «Titular» (ver abajo). |
+| Reglas de Firestore | **F2 con «Titular»**: ruleset `a35729bf-c4e9-42df-b728-3121e9928f96` (= `firestore.rules`, SHA-256 `b082ec37…`, byte a byte), publicadas el 15 dic 2026 a las 12:23 CST. Sin cuenta, todo da 403. Antes: `240c94b0…` (`97a077be…`), del 14 dic a las 19:04 CST. |
+| App (GitHub Pages) | `version.json` = `2026-12-15-1`; `main` = `origin/main` (desde `5ec13c8`): beneficiario predeterminado y categoría «Titular» (ver abajo). |
 | Autenticación (F1) | **Publicada y operativa** desde el 14 dic, 17:36 CST: correo y contraseña, dos cuentas (operador 1 y operador 2, UID en `operadores()`), anónimo apagado, protección contra enumeración y PIN local por dispositivo (`docs/acceso.md`). |
 | Spectro y Personal | **Publicados** (`docs/espacios.md`). Spectro en `vales/` e `inventario/`, igual que siempre. Personal en `espacios/personal/…`, todavía sin datos. |
 | Registro global | **Completado y verificado** el 15 dic: 710 códigos en `codigos/` y 710 números en `folios/`, uno por cada folio de Spectro anterior a F2. `control/registroGlobal.completo = true`. |
@@ -28,7 +28,13 @@ hizo el 15 dic. Ninguno de los dos cambió la app publicada.
   - Sus vales llevan la categoría propia `Titular`, que eligió el usuario en lugar de «Familia».
   - **Reglas:** `isValidCategoria(espacio)` admite `Titular` sólo en Personal y sólo con el nombre del titular. El bloque de Personal se regeneró con el generador. Spectro y el catálogo no la admiten.
   - No se tocaron folios, registro global, anulaciones, importador, acceso ni documentos existentes.
-- **Publicación pendiente de autorización.** Primero las reglas y después la app. La app de hoy funciona igual con las reglas nuevas, pero la nueva necesita esas reglas para registrar al titular.
+- **Publicado el 15 dic con autorización.**
+  1. Se comprobó el proyecto (`mobil-vales`, 344444918306) y que las reglas vigentes eran `240c94b0`, idénticas al archivo.
+  2. Se publicaron sólo las reglas: `a35729bf`, idénticas a `firestore.rules`, con 403 sin cuenta.
+  3. Push de `5ec13c8` a `main` sin forzar. Pages sirve `2026-12-15-1` con los archivos idénticos al commit.
+  - No hubo escrituras de prueba ni cambios en documentos, registro global, inventarios, autenticación ni pausa.
+  - El nombre del titular ya era público desde el 28 jul 2026: está en el directorio de Spectro, `js/config.js`.
+- **Vuelta atrás.** Cualquiera tiene que conservar la capacidad de consultar y anular los vales «Titular». Nunca reglas que dejen de admitir «Titular» en Personal. Detalle en `docs/espacios.md`, «Recuperación».
 - **Spectro** no cambia: no tiene predeterminado y su Registro sigue igual.
 - **Pruebas.**
   - `verify-beneficiario-ui` (nueva): dos operadores, Titular en confirmación, Historial, Dashboard y Excel, y diseño a 360, 390 y 430 px.
@@ -80,7 +86,10 @@ Con autorización expresa, en este orden:
 
 ## Para retomar
 
-- **Vuelta atrás** (`docs/espacios.md`, «Recuperación»): primero la app (`git revert` sin forzar) y, si hiciera falta, las reglas R2 (`tests/fixtures/reglas-r2-f1.rules`). En una emergencia, la pausa. **Nunca las reglas públicas.**
+- **Vuelta atrás** (`docs/espacios.md`, «Recuperación»): primero la app (`git revert` sin forzar).
+  - Las reglas sólo se cambian por otras que sigan admitiendo «Titular» en Personal, para poder consultar y anular sus vales.
+  - R2 y `240c94b0` ya no sirven en cuanto exista un vale «Titular».
+  - En una emergencia, la pausa. **Nunca las reglas públicas.**
 - **No volver a ejecutar el registro inicial en producción** salvo para reanudar una vuelta cortada, y siempre con autorización. Los folios nuevos los registra la app al importarlos o aprobarlos.
 - **Pruebas del registro** (emulador en 8089 con `-Duser.language=en -Duser.country=US`):
 

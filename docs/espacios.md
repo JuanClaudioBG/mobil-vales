@@ -58,7 +58,10 @@ Sólo crea `codigos/` y `folios/` y nunca modifica documentos históricos. Los f
 
 - **Falla la app F2**: `git revert` de los commits de F2 en `main` y push sin forzar. La app de F1 funciona con las reglas F2 (su prueba de UI completa pasa contra ellas).
 - **Fallan las reglas F2**: primero la app (punto anterior) y después las reglas R2: `tests/fixtures/reglas-r2-f1.rules`, copia exacta del ruleset `ab533e83` (SHA-256 `743b0b67…`). Con R2, Spectro registra y anula y Personal y el registro quedan intactos, aunque inaccesibles. Los folios de Spectro importados con F2 esperan a que F2 vuelva. Al publicar F2 de nuevo, todo sigue (`verify-reglas-espacios` §10).
-- **Titular (15 dic)**: si falla la app, `git revert` del commit sin forzar, y las reglas pueden quedarse (sólo añaden «Titular»). Para volver también a las reglas `240c94b0…`, antes hay que revertir la app. Con esas reglas, un vale ya guardado como «Titular» no se puede anular, porque su categoría deja de ser válida.
+- **Titular (15 dic; reglas `a35729bf…`, app `2026-12-15-1`)**
+  - **Condición para cualquier vuelta atrás.** Tiene que conservar la capacidad de consultar y anular los vales con categoría «Titular».
+  - **Reglas.** Las de vuelta atrás deben seguir admitiendo «Titular» en Personal (`isValidCategoria`). No se puede volver a `240c94b0…`, ni a R2 ni a reglas anteriores, en cuanto exista un vale «Titular»: con ellas, su anulación se rechaza.
+  - **App.** Si falla, `git revert` de `5ec13c8` sin forzar y las reglas actuales se quedan. La app anterior consulta y anula esos vales con estas reglas, aunque no tiene filtro ni tarjeta «Titular».
 - **Emergencia de seguridad**: la pausa, sólo con autorización. Nunca las reglas públicas.
 
 ## Pruebas de F2
