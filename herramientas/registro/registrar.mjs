@@ -27,6 +27,8 @@
 //     Aplicar exige la huella del plan simulado (--plan); si los datos
 //     cambiaron entretanto, no escribe.
 //   · Se puede repetir: lo ya registrado igual se reconoce y se salta.
+//   · control/registroGlobal sólo se escribe después de releer (estado actual,
+//     no la foto del plan) cada código y folio del plan y encontrarlos bien.
 //   · Por consola sólo salen recuentos y la huella del plan: ni folios, ni
 //     contenidos de QR, ni huellas de códigos.
 //   · Producción sólo con --produccion, el proyecto fijo y, para escribir,
@@ -66,6 +68,8 @@ if (APLICAR && !/^[0-9a-f]{64}$/.test(PLAN || "")) fallar("--aplicar exige --pla
 if (PRODUCCION && APLICAR && process.env.CONFIRMO_REGISTRO !== PROYECTO_PRODUCCION) {
   fallar(`Escribir en producción exige CONFIRMO_REGISTRO=${PROYECTO_PRODUCCION}.`);
 }
+const FOTO_EMULADOR = process.env.REGISTRO_FOTO_EMULADOR === "1"; // sólo pruebas: readTime en el emulador
+if (FOTO_EMULADOR && PRODUCCION) fallar("REGISTRO_FOTO_EMULADOR sólo se admite con --emulador.");
 
 let PROYECTO;
 let BASE;
@@ -119,14 +123,20 @@ async function api(ruta, { metodo = "GET", cuerpo } = {}) {
   return JSON.parse(texto);
 }
 
-// Foto coherente en producción: todas las lecturas con el mismo readTime.
-const READ_TIME = PRODUCCION ? new Date(Date.now() - 5000).toISOString() : null;
-async function listar(coleccion) {
+// Foto coherente en producción: el PLAN se calcula con todas las lecturas en
+// el mismo readTime (un instante anterior al arranque). La comprobación
+// posterior a los lotes, en cambio, lee el estado ACTUAL: con ese readTime
+// vería la foto de antes de escribir y daría todo por fallido (incidente del
+// 15 dic 2026, que el emulador no reproduce porque no admite readTime).
+// REGISTRO_FOTO_EMULADOR=1 (sólo con --emulador, ver arriba) lo activa también
+// en el emulador para la prueba de regresión, con un proxy que lo interpreta.
+const READ_TIME = PRODUCCION || FOTO_EMULADOR ? new Date(Date.now() - 5000).toISOString() : null;
+async function listar(coleccion, { actual = false } = {}) {
   const docs = [];
   let pageToken;
   do {
     const q = new URLSearchParams({ pageSize: "300" });
-    if (READ_TIME) q.set("readTime", READ_TIME);
+    if (READ_TIME && !actual) q.set("readTime", READ_TIME);
     if (pageToken) q.set("pageToken", pageToken);
     const r = await api(`${RAIZ}/${coleccion}?${q}`);
     docs.push(...(r.documents || []));
@@ -269,10 +279,11 @@ for (let i = 0; i < entradas.length; i += ENTRADAS_POR_COMMIT) {
   creados += lote.length;
   console.log(`  registrados ${creados}/${entradas.length}`);
 }
-// Comprobación: cada entrada del plan existe con lo esperado.
+// Comprobación: cada entrada del plan existe con lo esperado, leída DESPUÉS de
+// escribir (estado actual, sin el readTime del plan).
 {
-  const codigos = new Map((await listar("codigos")).map((d) => [idDe(d), d]));
-  const folios = new Map((await listar("folios")).map((d) => [idDe(d), d]));
+  const codigos = new Map((await listar("codigos", { actual: true })).map((d) => [idDe(d), d]));
+  const folios = new Map((await listar("folios", { actual: true })).map((d) => [idDe(d), d]));
   const mal = entradas.filter((e) => {
     const cd = codigos.get(e.huella);
     if (!cd || campo(cd, "espacio") !== "spectro" || campo(cd, "folio") !== e.folio) return true;
