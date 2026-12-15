@@ -23,7 +23,10 @@
 //       importación (sin huella) ya no entra;
 //    8. lecturas: sólo los operadores leen Personal y los registros;
 //    9. los documentos que construye el cliente (js/importacion-plan.js), en
-//       lotes de 10, pasan tal cual.
+//       lotes de 10, pasan tal cual;
+//   10. recuperación: con las reglas de F1 (R2) de nuevo, Spectro registra y
+//       anula y Personal y el registro quedan intactos; al volver a F2, todo
+//       sigue funcionando.
 // ============================================================================
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -547,6 +550,38 @@ await prueba("importación del cliente en Personal: lotes de 10 con disponibles,
   assert.equal((await leer(`codigos/${huellaDe(qrDe("720003", "PDF"))}`)).espacio, "personal");
   // Repetir el mismo lote (p. ej. una pestaña que no se enteró): se rechaza entero.
   denegado(await commit(lotes[1]), "lote repetido");
+});
+
+// ---------------------------------------------------------------------------------
+console.log("\n== 10. Recuperación: volver a las reglas de F1 (R2) y regresar a F2 ==");
+// R2 = el ruleset publicado antes de F2 (ab533e83), byte a byte.
+const R2 = "tests/fixtures/reglas-r2-f1.rules";
+assert.equal(createHash("sha256").update(fs.readFileSync(R2)).digest("hex"),
+  "743b0b6748fc15dc95276b9d03b92f03284f62576136869e8054f235df11f9fa", "la copia de R2 no es la publicada");
+await prueba("con R2 Spectro registra y anula; nada se pierde; al volver a F2 todo sigue", async () => {
+  await abrirRegistro();
+  await sembrarFolio("spectro", "720000");
+  aceptado(await commit(importar("spectro", "720001")), "importación F2 en Spectro");
+  aceptado(await commit(importar("personal", "720002")), "importación en Personal");
+  aceptado(await commit(alta("personal", "personal", "PV", "720002", "lote-p")), "vale en Personal");
+  const rutas = ["espacios/personal/inventario/720002", "espacios/personal/vales/PV", "inventario/720001",
+    `codigos/${huellaDe(qrDe("720001"))}`, "folios/720002", "control/registroGlobal"];
+  const antes = await Promise.all(rutas.map(leer));
+  await cargarReglas(HOST, P, reglasDePrueba(undefined, R2));
+  try {
+    aceptado(await commit(alta("spectro", "spectro", "R2V", "720000", "lote-r2")), "R2: alta de un folio anterior a F2");
+    aceptado(await commit([wAnular("spectro", "R2V"), wDevolver("spectro", "720000", "R2V")]), "R2: anulación");
+    // Límite conocido: un folio importado con F2 lleva campos que R2 no admite.
+    denegado(await commit(alta("spectro", "spectro", "R2W", "720001", "lote-r2b")), "R2: folio importado con F2");
+    assert.equal((await leerComo("espacios/personal/inventario/720002", H1)).code, "PERMISSION_DENIED", "R2 no abre Personal");
+    assert.equal((await leerComo("codigos/" + huellaDe(qrDe("720001")), H1)).code, "PERMISSION_DENIED");
+    assert.deepEqual(await Promise.all(rutas.map(leer)), antes, "Personal y el registro siguen intactos");
+  } finally {
+    await cargarReglas(HOST, P, reglasDePrueba());
+  }
+  aceptado(await commit(alta("spectro", "spectro", "F2W", "720001", "lote-f2")), "F2 otra vez: el folio importado con F2 se asigna");
+  aceptado(await commit([wAnular("personal", "PV"), wDevolver("personal", "720002", "PV")]), "F2 otra vez: Personal anula");
+  aceptado(await commit(importar("personal", "720003")), "F2 otra vez: Personal importa");
 });
 
 console.log(`\n✅ ${n} comprobaciones de espacios y registro global OK (emulador; datos ficticios)`);
