@@ -12,6 +12,16 @@
     <!-- Evita que iOS convierta los montos/números en enlaces telefónicos -->
     <meta name="format-detection" content="telephone=no" />
     <title>Registro de Vales de Gasolina</title>
+    <!-- Espacio de la URL (?espacio=) antes de pintar: Personal entra ya en
+         azul marino, sin un destello rojo en la pantalla del PIN. -->
+    <script>
+      (function () {
+        try {
+          var e = new URL(location.href).searchParams.get("espacio");
+          if (e === "spectro" || e === "personal") document.documentElement.dataset.espacio = e;
+        } catch (_) {}
+      })();
+    </script>
     <link rel="stylesheet" href="./css/styles.css" />
   </head>
   <body>
@@ -100,6 +110,9 @@
       <header class="topbar">
         <div class="topbar-titulo">
           <h1>⛽ Vales</h1>
+          <button type="button" id="btn-espacio" class="chip-espacio" hidden>
+            <span class="chip-espacio-nombre"></span><span class="chip-espacio-icono" aria-hidden="true">⇄</span>
+          </button>
           <button type="button" id="btn-bloquear" class="btn-bloquear" aria-label="Bloquear la app" title="Bloquear">🔒</button>
         </div>
         <nav class="tabs">
@@ -347,6 +360,16 @@
 
       <!-- ============ VISTA: ADMIN ============ -->
       <section id="view-admin" class="view" hidden>
+        <!-- Sólo Personal: su catálogo de personas (js/catalogo.js). -->
+        <div id="ben-admin" class="card" hidden>
+          <div class="admin-head">
+            <h2>Personas de Personal</h2>
+            <button type="button" id="ben-agregar" class="btn-secondary">＋ Agregar persona</button>
+          </div>
+          <p class="muted">La categoría se elige al agregar a alguien y no cambia. Ocultar a una persona la quita del registro; sus vales se conservan.</p>
+          <ul id="ben-lista" class="ben-lista"></ul>
+          <p id="ben-vacio" class="empty" hidden>Aún no hay personas. Agrégalas aquí o desde el registro.</p>
+        </div>
         <div class="card sesion-card">
           <div class="sesion-info">
             <h2>Sesión en este teléfono</h2>
@@ -404,13 +427,15 @@
         <!-- Inventario de vales físicos de Combusa ------------------->
         <div class="card">
           <div class="admin-head">
-            <h2>Inventario de Vales Combusa</h2>
+            <h2 id="inv-titulo">Inventario de Vales Combusa</h2>
             <div class="inv-head-actions">
               <button type="button" id="btn-inv-actualizar" class="btn-secondary">↻ Actualizar</button>
               <button type="button" id="btn-importar-pdf">📥 Importar PDF</button>
             </div>
           </div>
           <input type="file" id="pdf-input" accept=".pdf,application/pdf" hidden />
+          <input type="file" id="qr-foto-input" accept="image/*" hidden />
+          <p id="inv-import-bloqueado" class="inv-aviso" hidden></p>
 
           <p id="inv-progress" class="inv-progress" hidden></p>
           <p id="inv-resumen" class="inv-resumen" hidden></p>
@@ -537,7 +562,68 @@
           </div>
         </div>
       </div>
+      <!-- Alta de una persona del catálogo de Personal ----------------->
+      <div id="ben-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="ben-titulo" hidden>
+        <form id="ben-form" class="modal-card modal-card--sm" novalidate>
+          <h2 id="ben-titulo">Agregar persona</h2>
+          <label class="acceso-campo">
+            Nombre
+            <input id="ben-nombre" type="text" maxlength="60" autocomplete="off" autocapitalize="words" required />
+          </label>
+          <fieldset class="ben-categorias">
+            <legend>Categoría (no se puede cambiar después)</legend>
+            <label><input type="radio" name="ben-categoria" value="Empleado" /> Empleado</label>
+            <label><input type="radio" name="ben-categoria" value="Familia" /> Familia</label>
+            <label><input type="radio" name="ben-categoria" value="Socio" /> Socio</label>
+          </fieldset>
+          <p id="ben-error" class="error" hidden></p>
+          <div class="modal-actions">
+            <button type="button" id="ben-cancelar" class="btn-secondary">Cancelar</button>
+            <button type="submit" id="ben-guardar">Agregar</button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Vista previa de una importación de PDF (js/importacion.js) ----->
+      <div id="imp-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="imp-titulo" hidden>
+        <div class="modal-card imp-card">
+          <p id="imp-destino" class="imp-destino"></p>
+          <h2 id="imp-titulo">Revisa la importación</h2>
+          <div id="imp-cuerpo" class="imp-cuerpo"></div>
+          <div class="modal-actions">
+            <button type="button" id="imp-cancelar" class="btn-secondary">Cancelar</button>
+            <button type="button" id="imp-confirmar">Importar</button>
+          </div>
+        </div>
+      </div>
     </main>
+
+    <!-- Selector de inventario: al inicio de cada carga nueva y desde el
+         encabezado (js/selector.js). -->
+    <section id="selector-espacio" class="selector-espacio" role="dialog" aria-modal="true" aria-labelledby="selector-titulo" hidden>
+      <div class="selector-card">
+        <h1 class="selector-marca">⛽ Vales</h1>
+        <h2 id="selector-titulo">¿Con qué inventario vas a trabajar?</h2>
+        <div class="selector-opciones">
+          <button type="button" class="espacio-opcion" data-espacio="spectro">
+            <span class="espacio-opcion-nombre">Spectro</span>
+            <span class="espacio-opcion-desc">Vales de Spectro Networks</span>
+            <span class="espacio-opcion-saldo" data-saldo>—</span>
+            <span class="espacio-opcion-vales" data-vales>Consultando…</span>
+            <span class="espacio-opcion-actual" hidden>En uso</span>
+          </button>
+          <button type="button" class="espacio-opcion" data-espacio="personal">
+            <span class="espacio-opcion-nombre">Personal</span>
+            <span class="espacio-opcion-desc">Vales personales</span>
+            <span class="espacio-opcion-saldo" data-saldo>—</span>
+            <span class="espacio-opcion-vales" data-vales>Consultando…</span>
+            <span class="espacio-opcion-actual" hidden>En uso</span>
+          </button>
+        </div>
+        <p id="selector-error" class="error" role="alert" hidden></p>
+        <button type="button" id="selector-cancelar" class="btn-secondary selector-cancelar" hidden>Seguir en el inventario actual</button>
+      </div>
+    </section>
 
     <!-- jsQR (valida los QR del PDF) ya no va aquí: js/pdf-vales.js lo carga
          bajo demanda al importar un PDF. -->

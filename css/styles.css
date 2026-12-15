@@ -9,6 +9,7 @@
      oscuro sólo alcanza 4.3:1, por debajo del mínimo AA para texto pequeño, así
      que el texto de acento usa --accent-text (más claro) en lugar de éste. */
   --accent: #ed1c24;
+  --accent-rgb: 237, 28, 36; /* el mismo rojo, para los rgba() translúcidos */
   --accent-ink: #ffffff; /* texto SOBRE el rojo (blanco: 4.4:1 sobre #ed1c24) */
   --accent-text: #ff5a60; /* rojo de TEXTO sobre fondo oscuro (>=4.7:1 AA) */
   /* Azul Mobil. Muy oscuro: sólo sirve como relleno con texto blanco encima
@@ -472,7 +473,7 @@ tr.row-anulada td {
 }
 .denom-btn.selected {
   border-color: var(--accent);
-  background: rgba(237, 28, 36, 0.15);
+  background: rgba(var(--accent-rgb), 0.15);
   color: var(--accent-text);
 }
 .denom-badge:not(:empty) {
@@ -624,7 +625,7 @@ input[type="month"]::-webkit-calendar-picker-indicator {
 input[type="date"]::-webkit-calendar-picker-indicator:hover,
 input[type="month"]::-webkit-calendar-picker-indicator:hover {
   opacity: 1;
-  background: rgba(237, 28, 36, 0.25);
+  background: rgba(var(--accent-rgb), 0.25);
 }
 /* En el campo de fecha activo, tiñe el ícono de rojo para que resalte */
 .fecha-field.active input[type="date"]::-webkit-calendar-picker-indicator {
@@ -980,7 +981,7 @@ input[type="month"]::-webkit-calendar-picker-indicator:hover {
   font-size: 0.92rem;
 }
 .suggestions li:hover {
-  background: rgba(237, 28, 36, 0.15);
+  background: rgba(var(--accent-rgb), 0.15);
   color: var(--accent-text);
 }
 
@@ -1821,7 +1822,7 @@ html.dash-detail-open body {
   border-radius: 8px;
 }
 .lb-row--first {
-  background: rgba(237, 28, 36, 0.1);
+  background: rgba(var(--accent-rgb), 0.1);
 }
 button.lb-row {
   width: 100%;
@@ -1839,7 +1840,7 @@ button.lb-row:hover {
 }
 button.lb-row.lb-row--selected {
   border-color: var(--accent);
-  background: rgba(237, 28, 36, 0.1);
+  background: rgba(var(--accent-rgb), 0.1);
 }
 .lb-rank {
   width: 1.2rem;
@@ -1976,7 +1977,7 @@ button.lb-row.lb-row--selected {
 }
 .desg-row.desg-row--selected {
   border-color: var(--accent);
-  background: rgba(237, 28, 36, 0.1);
+  background: rgba(var(--accent-rgb), 0.1);
 }
 .desg-name {
   min-width: 0;
@@ -2346,8 +2347,8 @@ button.lb-row.lb-row--selected {
   margin: 0 0 0.8rem;
   padding: 0.6rem 0.9rem;
   border-radius: 10px;
-  background: rgba(237, 28, 36, 0.12);
-  border: 1px solid rgba(237, 28, 36, 0.35);
+  background: rgba(var(--accent-rgb), 0.12);
+  border: 1px solid rgba(var(--accent-rgb), 0.35);
   color: var(--accent-text);
   font-size: 0.9rem;
   font-weight: 600;
@@ -3026,3 +3027,146 @@ body.privacidad #app-screen {
   font-size: 0.85rem;
   overflow-wrap: anywhere;
 }
+
+
+/* ======================================================================
+   F2 · Espacios (Spectro / Personal)
+   ====================================================================== */
+/* Personal: azul marino. Sólo cambian las variables; Spectro sigue igual. */
+html[data-espacio="personal"] {
+  --bg: #0b1220;
+  --surface: #121c30;
+  --surface-2: #1a263f;
+  --border: #2a3a5a;
+  --accent: #24478f; /* relleno: texto blanco encima 8.7:1 */
+  --accent-rgb: 36, 71, 143;
+  --accent-ink: #ffffff;
+  --accent-text: #8fb2f0; /* texto de acento sobre el fondo marino (≥7:1) */
+}
+
+/* Chip del encabezado: espacio activo y cambio de espacio. */
+.chip-espacio {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-left: auto;
+  background: rgba(var(--accent-rgb), 0.15);
+  border: 1px solid rgba(var(--accent-rgb), 0.6);
+  color: var(--text);
+  border-radius: 999px;
+  font-size: 0.9rem;
+  font-weight: 700;
+  line-height: 1;
+  padding: 0.4rem 0.75rem;
+  min-height: 36px;
+}
+.chip-espacio-icono {
+  color: var(--accent-text);
+  font-weight: 400;
+}
+@media (max-width: 768px) {
+  .topbar-titulo .chip-espacio { margin-left: auto; margin-right: 0.25rem; }
+}
+
+/* Selector de inventario: pantalla completa, por debajo del bloqueo (400). */
+body.sin-espacio #app-screen { display: none; }
+body.selector-abierto { overflow: hidden; }
+.selector-espacio {
+  position: fixed;
+  inset: 0;
+  z-index: 350;
+  background: var(--bg);
+  overflow-y: auto;
+  display: grid;
+  place-items: start center;
+  padding: calc(env(safe-area-inset-top, 0px) + 8dvh) 1rem 2rem;
+}
+.selector-card {
+  width: min(460px, 100%);
+  display: grid;
+  gap: 1rem;
+  text-align: center;
+}
+.selector-marca { font-size: 1.6rem; margin: 0; }
+.selector-card h2 { font-size: 1.15rem; margin: 0; color: var(--muted); font-weight: 600; }
+.selector-opciones { display: grid; gap: 0.9rem; }
+.espacio-opcion {
+  --op: #ed1c24;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas: "nombre saldo" "desc vales" "actual actual";
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+  text-align: left;
+  width: 100%;
+  padding: 1rem 1.1rem 1rem 1.3rem;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  border-left: 6px solid var(--op);
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 400;
+  min-height: 92px;
+}
+.espacio-opcion[data-espacio="personal"] { --op: #3b6ad1; }
+.espacio-opcion:hover, .espacio-opcion:focus-visible { border-color: var(--op); }
+.espacio-opcion.es-actual { box-shadow: inset 0 0 0 1px var(--op); }
+.espacio-opcion-nombre { grid-area: nombre; font-size: 1.25rem; font-weight: 800; }
+.espacio-opcion-desc { grid-area: desc; color: var(--muted); font-size: 0.88rem; }
+.espacio-opcion-saldo { grid-area: saldo; font-size: 1.2rem; font-weight: 800; font-variant-numeric: tabular-nums; text-align: right; }
+.espacio-opcion-vales { grid-area: vales; color: var(--muted); font-size: 0.85rem; text-align: right; }
+.espacio-opcion-actual { grid-area: actual; font-size: 0.78rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.selector-cancelar { justify-self: center; }
+
+/* Aviso: importación de Personal cerrada hasta el registro global. */
+.inv-aviso {
+  margin: 0 0 0.8rem;
+  padding: 0.6rem 0.9rem;
+  border-radius: 10px;
+  background: rgba(var(--accent-rgb), 0.12);
+  border: 1px solid rgba(var(--accent-rgb), 0.4);
+  font-size: 0.9rem;
+}
+
+/* Vista previa de la importación. */
+.imp-card {
+  width: min(520px, 100%);
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+}
+.imp-destino {
+  margin: 0 0 0.8rem;
+  padding: 0.7rem 0.9rem;
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-align: center;
+}
+.imp-cuerpo h3 { font-size: 1rem; margin: 1rem 0 0.4rem; }
+.imp-archivo { margin: 0; color: var(--muted); font-size: 0.88rem; overflow-wrap: anywhere; }
+.imp-lista { margin: 0; padding-left: 1.1rem; display: grid; gap: 0.35rem; font-size: 0.92rem; }
+.imp-folios { display: block; color: var(--muted); font-size: 0.82rem; overflow-wrap: anywhere; }
+.imp-card .modal-actions button { font-size: 1rem; line-height: 1.25; }
+.imp-card .modal-actions #imp-cancelar { flex: 0 0 auto; }
+
+/* Catálogo de personas de Personal. */
+.ben-lista { list-style: none; margin: 0.6rem 0 0; padding: 0; display: grid; gap: 0.4rem; }
+.ben-item {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.ben-item--oculto { opacity: 0.65; }
+.ben-nombre { font-weight: 700; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ben-estado { font-size: 0.78rem; color: var(--muted); }
+.ben-accion { padding: 0.3rem 0.7rem; min-height: 34px; }
+.ben-categorias { border: 1px solid var(--border); border-radius: 10px; margin: 0.8rem 0; padding: 0.5rem 0.8rem 0.7rem; display: grid; gap: 0.45rem; text-align: left; }
+.ben-categorias legend { color: var(--muted); font-size: 0.85rem; padding: 0 0.3rem; }
+.ben-categorias label { display: flex; align-items: center; gap: 0.5rem; font-weight: 600; }
+.ben-categorias input { width: auto; min-height: 0; }

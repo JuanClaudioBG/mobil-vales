@@ -45,8 +45,17 @@ function cargarExcelJs() {
 }
 
 // Colores de marca en ARGB (el formato que espera ExcelJS).
-const XLS_ROJO = "FFED1C24";
-const XLS_ROJO_BORDE = "FFBF3030";
+// Color de marca del libro. Spectro: rojo de siempre. Personal lo cambia por
+// su azul marino durante construirLibro() (ver TEMA_SPECTRO y opts.tema).
+let XLS_ROJO = "FFED1C24";
+let XLS_ROJO_BORDE = "FFBF3030";
+export const TEMA_SPECTRO = Object.freeze({
+  titulo: "SPECTRO / MOBIL — DASHBOARD DE VALES",
+  creador: "Spectro Networks — Vales",
+  acento: "FFED1C24",
+  borde: "FFBF3030",
+  grafica: null, // la de excel-charts.js (rojo Spectro)
+});
 const XLS_BLANCO = "FFFFFFFF";
 const XLS_GRIS = "FFF4F4F4";
 const XLS_MONEDA = '"$"#,##0';
@@ -583,7 +592,7 @@ const COLS_RESUMEN_MES = [
    `etiquetaQA` sólo lo pone el generador de muestras: en producción es null y
    la hoja no lleva ninguna marca. */
 export function hojaDashboard(wb, metrics, opts = {}) {
-  const { generado = new Date(), graficaMeses = null, etiquetaQA = null } = opts;
+  const { generado = new Date(), graficaMeses = null, etiquetaQA = null, titulo = TEMA_SPECTRO.titulo } = opts;
   const ws = wb.addWorksheet("Dashboard");
   ws.views = [{ state: "frozen", ySplit: 3, showGridLines: false }];
   ws.getColumn(1).width = 2.2;
@@ -598,7 +607,7 @@ export function hojaDashboard(wb, metrics, opts = {}) {
 
   // --- Encabezado ---
   ws.getRow(1).height = 8;
-  banda(ws, 2, DASH_C1, DASH_C2, "SPECTRO / MOBIL — DASHBOARD DE VALES", {
+  banda(ws, 2, DASH_C1, DASH_C2, titulo, {
     font: { bold: true, size: 16, color: { argb: XLS_BLANCO } },
     fill: rellenoSolido(XLS_ROJO),
     alignment: { horizontal: "left", vertical: "middle", indent: 1 },
@@ -881,9 +890,21 @@ function registrarImagen(wb, dataUrl) {
    `etiquetaQA` sólo lo usa el generador de muestras; en producción va en null
    y el libro no lleva ninguna marca. */
 export function construirLibro(ExcelJS, vales, opts = {}) {
+  const tema = { ...TEMA_SPECTRO, ...(opts.tema || {}) };
+  const previos = [XLS_ROJO, XLS_ROJO_BORDE];
+  XLS_ROJO = tema.acento;
+  XLS_ROJO_BORDE = tema.borde;
+  try {
+    return construirLibroConTema(ExcelJS, vales, opts, tema);
+  } finally {
+    [XLS_ROJO, XLS_ROJO_BORDE] = previos;
+  }
+}
+
+function construirLibroConTema(ExcelJS, vales, opts, tema) {
   const { generado = new Date(), render = null, etiquetaQA = null } = opts;
   const wb = new ExcelJS.Workbook();
-  wb.creator = "Spectro Networks — Vales";
+  wb.creator = tema.creador;
   wb.created = generado;
 
   const metrics = computeExcelMetrics(vales, generado);
@@ -891,13 +912,14 @@ export function construirLibro(ExcelJS, vales, opts = {}) {
   // activos: no se crea ninguna hoja de un mes que no ocurrió.
   const meses = valesPorMes(vales);
   const resumenes = meses.map(([clave, delMes]) => [clave, metricasDelMes(delMes)]);
-  const pngs = render ? render({ metrics, meses: resumenes }) : {};
+  const pngs = render ? render({ metrics, meses: resumenes, ...(tema.grafica ? { color: tema.grafica } : {}) }) : {};
 
   // --- Hoja: Dashboard (primera, la que abre Excel) ---
   hojaDashboard(wb, metrics, {
     generado,
     graficaMeses: registrarImagen(wb, pngs.meses),
     etiquetaQA,
+    titulo: tema.titulo,
   });
 
   // --- Hoja: Histórico (igual que siempre) ---

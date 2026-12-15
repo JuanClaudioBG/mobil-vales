@@ -15,7 +15,6 @@ import {
 
 import {
   firebaseConfig,
-  COLLECTION,
   CATEGORIAS,
   MONTOS,
   INVENTARIO_MONTOS,
@@ -86,6 +85,7 @@ import {
   accesoRechazado,
   accesoOcupado,
 } from "./acceso.js";
+import { ESPACIOS, espacioDeUrl, urlDeEspacio } from "./espacio.js";
 
 // --- Inicialización de Firebase --------------------------------------------
 const app = initializeApp(firebaseConfig);
@@ -116,7 +116,31 @@ const db = initializeFirestore(app, {
   // pasarela https. connectFirestoreEmulator() de esta versión sólo habla http.
   ...(emuladores && emuladores.ssl ? { host: emuladores.firestore, ssl: true } : {}),
 });
-const valesRef = collection(db, COLLECTION);
+
+// --- Espacio activo (js/espacio.js) -----------------------------------------
+// Nada se lee hasta elegirlo: con ?espacio= en la URL se activa al cargar; sin
+// él, el selector aparece después del PIN (D9). Las rutas salen SIEMPRE de
+// ESPACIOS: collection(db, ...ruta) / doc(db, ...ruta, id).
+let ESP = null;
+let rutaVales = null;
+let valesRef = null;
+function activarEspacio(id) {
+  ESP = ESPACIOS[id];
+  rutaVales = ESP.rutas.vales;
+  valesRef = collection(db, ...rutaVales);
+  document.documentElement.dataset.espacio = ESP.id;
+  document.title = ESP.titulo;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute("content", ESP.colorTema);
+  const chip = document.querySelector("#btn-espacio");
+  if (chip) {
+    chip.querySelector(".chip-espacio-nombre").textContent = ESP.nombre;
+    chip.hidden = false;
+    chip.setAttribute("aria-label", `Inventario ${ESP.nombre}. Cambiar de inventario`);
+  }
+}
+const espacioInicial = espacioDeUrl(window.location.href);
+if (espacioInicial) activarEspacio(espacioInicial);
 
 // --- Referencias al DOM -----------------------------------------------------
 const $ = (sel) => document.querySelector(sel);
@@ -129,6 +153,9 @@ const formError = $("#form-error");
 const avisoIncierto = $("#guardado-incierto");
 const avisoInciertoMsg = $("#guardado-incierto-msg");
 const btnComprobarGuardado = $("#btn-comprobar-guardado");
+// Modales de F2 (alta de persona en Personal, vista previa de importación).
+const benModal = $("#ben-modal");
+const impModal = $("#imp-modal");
 const tbody = $("#vales-body");
 const emptyState = $("#empty-state");
 const totalEl = $("#total-monto");
@@ -308,8 +335,10 @@ let commitsEnCurso = 0;
    confirme el vale. Vive en memoria; nunca se reintenta la escritura. */
 let registroIncierto = null;
 
-// Búsqueda rápida persona -> categoría
-const personaPorNombre = new Map(PERSONAS.map((p) => [p.nombre, p]));
+// Búsqueda rápida persona -> categoría (la llena poblarPersonas() según el
+// espacio). nombresCatalogo: orden estable de colores del Dashboard.
+let personaPorNombre = new Map();
+let nombresCatalogo = PERSONAS.map((p) => p.nombre);
 
 // --- Mostrar/ocultar un error visible en la interfaz -----------------------
 function showAppError(msg) {
@@ -449,6 +478,8 @@ function isSafeToReload() {
   // Cualquier modal abierto (confirmación, QR del vale, confirmación con PIN):
   // el QR es la única copia que el usuario tiene del vale recién generado.
   if (!confirmModal.hidden || !qrModal.hidden || !adminPinModal.hidden) return false;
+  // Alta de una persona (Personal) o vista previa de una importación.
+  if ((benModal && !benModal.hidden) || (impModal && !impModal.hidden)) return false;
   // Importación de PDF en curso: el aviso de avance sigue visible.
   if (invProgress && !invProgress.hidden) return false;
   // Entrando con la cuenta: petición en vuelo o correo/contraseña tecleados.
@@ -550,6 +581,19 @@ initVersionCheck();
 let inventarioIniciado = false;
 
 function unlock() {
+  // Sin espacio en la URL (carga nueva): primero el selector (D9). Elegir no
+  // recarga: activa el espacio aquí mismo y lo deja en la URL para que las
+  // recargas de esta pestaña lo conserven.
+  if (!ESP) {
+    abrirSelectorEspacio({ inicio: true });
+    return;
+  }
+  arrancarEspacio();
+}
+
+function arrancarEspacio() {
+  document.body.classList.remove("sin-espacio");
+  poblarPersonas();
   loadVales(); // carga inicial (una sola vez); loadVales gestiona sus errores
 
   // El inventario se conecta al entrar (no antes: así no se descarga nada
@@ -559,6 +603,8 @@ function unlock() {
     inventarioIniciado = true;
     initInventario({
       db,
+      espacio: ESP,
+      ruta: ESP.rutas.inventario,
       requestAdminPin,
       showToast,
       onStockChange: renderExistenciasRegistro,
@@ -567,6 +613,42 @@ function unlock() {
     });
   }
 }
+
+// --- Selector de espacio (js/selector.js, bajo demanda) ----------------------
+// Al inicio de cada carga nueva y desde el encabezado. Cambiar de espacio con
+// la app en marcha SÍ recarga (estado limpio), pero sólo si no hay nada a
+// medias; la marca de desbloqueo de acceso.js evita volver a pedir el PIN.
+async function abrirSelectorEspacio({ inicio = false } = {}) {
+  if (inicio) document.body.classList.add("sin-espacio");
+  try {
+    const { mostrarSelector } = await import("./selector.js");
+    mostrarSelector({
+      db,
+      actual: ESP ? ESP.id : null,
+      inicio,
+      alRechazar: accesoRechazado,
+      elegir: (id) => {
+        if (!ESP) {
+          window.history.replaceState(null, "", urlDeEspacio(window.location.href, id));
+          activarEspacio(id);
+          arrancarEspacio();
+          return { ok: true };
+        }
+        if (id === ESP.id) return { ok: true };
+        if (!isSafeToReload()) {
+          return { ok: false, mensaje: "Termina o cancela lo que tienes a medias (registro, importación o ventana abierta) antes de cambiar de inventario." };
+        }
+        window.location.replace(urlDeEspacio(window.location.href, id));
+        return { ok: true, recargando: true };
+      },
+    });
+  } catch (err) {
+    console.error("[espacio] selector:", err);
+    showAppError(mensajeError(err, "abrir el selector de inventario"));
+  }
+}
+const btnEspacio = $("#btn-espacio");
+if (btnEspacio) btnEspacio.addEventListener("click", () => abrirSelectorEspacio());
 
 iniciarAcceso({
   app,
@@ -592,23 +674,92 @@ function fillSelect(select, values, includeAllOption = false) {
 }
 fillSelect(filtroCategoria, CATEGORIAS, true);
 
-// --- Selector de persona (agrupado por departamento) -----------------------
-for (const depto of DEPARTAMENTOS) {
-  const gente = PERSONAS.filter((p) => p.depto === depto);
-  if (gente.length === 0) continue;
-  const group = document.createElement("optgroup");
-  group.label = depto;
-  for (const p of gente) {
-    const opt = document.createElement("option");
-    opt.value = p.nombre;
-    opt.textContent = p.label || p.nombre;
-    group.appendChild(opt);
+// --- Selector de persona ----------------------------------------------------
+// Spectro: el directorio fijo (PERSONAS, agrupado por departamento).
+// Personal: su catálogo (espacios/personal/beneficiarios, js/catalogo.js),
+// agrupado por categoría y con «＋ Agregar persona…» al final.
+const AGREGAR_PERSONA = "__agregar__";
+let catalogoPersonal = null; // módulo js/catalogo.js (sólo en Personal)
+
+function llenarPersonas(grupos, conAgregar) {
+  personaSelect.length = 1; // deja sólo «Elige…»
+  for (const g of personaSelect.querySelectorAll("optgroup")) g.remove();
+  for (const [titulo, gente] of grupos) {
+    if (gente.length === 0) continue;
+    const group = document.createElement("optgroup");
+    group.label = titulo;
+    for (const p of gente) {
+      const opt = document.createElement("option");
+      opt.value = p.nombre;
+      opt.textContent = p.label || p.nombre;
+      group.appendChild(opt);
+    }
+    personaSelect.appendChild(group);
   }
-  personaSelect.appendChild(group);
+  if (conAgregar) personaSelect.add(new Option("＋ Agregar persona…", AGREGAR_PERSONA));
+}
+
+function poblarPersonas() {
+  if (ESP.catalogo === "fijo") {
+    personaPorNombre = new Map(PERSONAS.map((p) => [p.nombre, p]));
+    llenarPersonas(DEPARTAMENTOS.map((d) => [d, PERSONAS.filter((p) => p.depto === d)]), false);
+    return;
+  }
+  llenarPersonas([], true);
+  cargarCatalogoPersonal();
+}
+
+async function cargarCatalogoPersonal(seleccionar = null) {
+  try {
+    catalogoPersonal ||= await import("./catalogo.js");
+    const lista = await catalogoPersonal.cargarBeneficiarios(db, ESP.rutas.beneficiarios);
+    nombresCatalogo = lista.map((b) => b.nombre);
+    const activos = lista.filter((b) => b.activo !== false);
+    personaPorNombre = new Map(activos.map((b) => [b.nombre, b]));
+    const previo = seleccionar || personaSelect.value;
+    llenarPersonas(CATEGORIAS.map((c) => [c, activos.filter((b) => b.categoria === c)]), true);
+    if (previo && personaPorNombre.has(previo)) personaSelect.value = previo;
+    updateCategoriaAuto();
+    catalogoPersonal.renderCatalogoAdmin({
+      db, ruta: ESP.rutas.beneficiarios, getOperador: operadorActual, lista, showToast,
+      alCambiar: () => cargarCatalogoPersonal(),
+    });
+  } catch (err) {
+    console.error("[catalogo] carga:", err);
+    if (err && err.code === "permission-denied") {
+      accesoRechazado();
+      return;
+    }
+    showToast("⚠️ No se pudo cargar la lista de personas: " + mensajeError(err, "cargar la lista de personas"), { error: true });
+  }
+}
+
+async function agregarPersona() {
+  personaSelect.value = "";
+  updateCategoriaAuto();
+  try {
+    catalogoPersonal ||= await import("./catalogo.js");
+    const nueva = await catalogoPersonal.pedirBeneficiarioNuevo({
+      db, ruta: ESP.rutas.beneficiarios, operador: operadorActual(), existentes: [...personaPorNombre.keys(), ...nombresCatalogo],
+    });
+    if (nueva) {
+      await cargarCatalogoPersonal(nueva.nombre);
+      showToast(`✅ ${nueva.nombre} agregado (${nueva.categoria})`);
+    }
+  } catch (err) {
+    console.error("[catalogo] alta:", err);
+    showToast("⚠️ " + mensajeError(err, "agregar a la persona"), { error: true });
+  }
 }
 
 // Al elegir persona, autocompleta la categoría (Familia / Empleado).
-personaSelect.addEventListener("change", updateCategoriaAuto);
+personaSelect.addEventListener("change", () => {
+  if (personaSelect.value === AGREGAR_PERSONA) {
+    agregarPersona();
+    return;
+  }
+  updateCategoriaAuto();
+});
 function updateCategoriaAuto() {
   const p = personaPorNombre.get(personaSelect.value);
   $("#persona-resumen").hidden = !p;
@@ -1271,16 +1422,15 @@ async function doSave() {
   let registro = null;
 
   try {
-    const anio = parseDateInput(base.fechaValeStr).getFullYear();
     const batch = writeBatch(db);
     items.forEach((monto, i) => {
       const ref = doc(valesRef); // ID automático
       valeIds.push(ref.id);
       const pick = picks[i];
-      // Con folio del inventario el "código" del vale ES el folio de Combusa;
-      // si no hay inventario para esa denominación se mantiene el código
-      // generado por la app.
-      const qrCode = pick ? `COMBUSA-${pick.folio}` : makeQrCode(anio);
+      // Todo vale sale del inventario: el "código" del vale ES su folio. La
+      // app ya no genera códigos propios (F2): sin folio no hay vale.
+      if (!pick) throw new Error("Falta el folio de un vale: no se guardó nada. Vuelve a intentarlo.");
+      const qrCode = `${ESP.prefijoCodigo}${pick.folio}`;
       const docData = {
         nombre: base.nombre,
         categoria: base.categoria,
@@ -1442,7 +1592,7 @@ async function comprobarGuardadoAhora() {
   btnComprobarGuardado.innerHTML = '<span class="spinner"></span> Comprobando…';
   let resultado;
   try {
-    const snap = await withRetry(() => getDocFromServer(doc(db, COLLECTION, reg.valeIds[0])));
+    const snap = await withRetry(() => getDocFromServer(doc(db, ...rutaVales, reg.valeIds[0])));
     // hasPendingWrites: el SDK mezcla la escritura local aún no confirmada;
     // eso no prueba que el servidor la tenga.
     const confirmado =
@@ -1491,18 +1641,9 @@ function showToast(msg, options) {
 }
 
 // ===========================================================================
-//  QR del vale (prototipo) — código de prueba SPECTRO-FUEL-{AÑO}-{8 CHARS}
+//  QR del vale — los históricos sin folio conservan su código SPECTRO-FUEL
+//  (se vuelve a dibujar a partir de `qrCode`); los nuevos llevan su folio.
 // ===========================================================================
-// Genera un código de prueba único: SPECTRO-FUEL-2026-A3K9XM2P
-function makeQrCode(anio) {
-  const year = Number.isFinite(anio) ? anio : new Date().getFullYear();
-  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-  let rand = "";
-  for (let i = 0; i < 8; i++) {
-    rand += chars[Math.floor(Math.random() * chars.length)];
-  }
-  return `SPECTRO-FUEL-${year}-${rand}`;
-}
 
 // Cola de vales por mostrar en el modal de QR y el índice actual.
 let qrQueue = [];
@@ -1600,7 +1741,7 @@ async function renderQrVale() {
       files: [file],
       title: `Vale de Gasolina ${money(v.monto)}`,
       text:
-        `Tu vale de gasolina Spectro Networks\n` +
+        `${ESP.compartir}\n` +
         `Asignado a: ${v.nombre}\n` +
         `Monto: ${money(v.monto)}\n` +
         `Fecha: ${fechaTxt}\n` +
@@ -1807,7 +1948,7 @@ function uuid() {
 //  mostrar a partir de lo que hay guardado, junto con los demás vales de su
 //  misma orden (mismo `batchId`), para poder repasarlos como al registrarlos.
 //
-//  Es SÓLO LECTURA. No emite nada ni toca nada: no llama a makeQrCode(),
+//  Es SÓLO LECTURA. No emite nada ni toca nada: no
 //  reservarFolios(), writeBatch() ni a ninguna escritura de Firestore, así que el
 //  código, el folio, el estado del inventario y las fechas del vale quedan
 //  exactamente como estaban.
@@ -1842,7 +1983,7 @@ async function valeParaModal(v) {
     categoria: v.categoria,
     monto: v.monto,
     fechaStr: fechaValeInputStr(v),
-    qrCode: v.qrCode || (v.folio ? `COMBUSA-${v.folio}` : ""),
+    qrCode: v.qrCode || (v.folio ? `${ESP.prefijoCodigo}${v.folio}` : ""),
     folio: v.folio || null,
     vencimiento: v.vencimiento || null,
     qrImageBase64: null,
@@ -2053,7 +2194,7 @@ adminPinInput.addEventListener("keydown", (e) => {
    La protección de verdad está en firestore.rules, que rechaza la segunda
    anulación y la devolución de un folio que ya no es de este vale. */
 async function comprobarAntesDeAnular(vale) {
-  const snap = await withRetry(() => getDocFromServer(doc(db, COLLECTION, vale.id)));
+  const snap = await withRetry(() => getDocFromServer(doc(db, ...rutaVales, vale.id)));
   if (!snap.exists() || snap.data().anulado === true) {
     return { yaAnulado: true, devolver: false, folioAjeno: false };
   }
@@ -2165,7 +2306,7 @@ async function anularVale(vale) {
     // Quién anula: la cuenta abierta (las reglas lo comprueban con el token).
     const operador = operadorActual();
     if (!operador) throw new Error("No se reconoce la cuenta con la que entraste.");
-    batch.update(doc(db, COLLECTION, id), {
+    batch.update(doc(db, ...rutaVales, id), {
       anulado: true,
       anuladoEn: serverTimestamp(),
       anuladoPor: operador.nombre,
@@ -2552,7 +2693,7 @@ function renderDashboard() {
   const ranking = aggregateTopRequesters(filtered);
   // Color fijo por solicitante (no depende de filtros): el mismo en Top, gráfica y leyenda.
   const colors = assignRequesterColors(
-    PERSONAS.map((p) => p.nombre),
+    ESP && ESP.catalogo === "fijo" ? PERSONAS.map((p) => p.nombre) : nombresCatalogo,
     records.map((r) => r.nombre || "Sin nombre")
   );
   renderDashTop(ranking, colors, dashPrevComparison(records, ranking, presetMonth));
@@ -3249,8 +3390,8 @@ async function exportExcel() {
     // arranque de la app en el celular. El navegador lo cachea tras el primer
     // clic, y si la descarga falla el catch de abajo ya avisa.
     const { generarLibroExcel } = await import("./excel-export.js");
-    const blob = await generarLibroExcel(valesParaExcel());
-    downloadBlob(blob, `vales-spectro-${todayInput()}.xlsx`);
+    const blob = await generarLibroExcel(valesParaExcel(), ESP.excel.tema ? { tema: ESP.excel.tema } : {});
+    downloadBlob(blob, `${ESP.excel.archivo}-${todayInput()}.xlsx`);
     showToast("✅ Excel generado");
   } catch (err) {
     console.error("Error al exportar a Excel:", err);

@@ -86,7 +86,7 @@ function techo(max) {
 }
 
 // --- 1. Importe por mes (barras verticales) — única gráfica del Dashboard ---
-export function graficaMeses(serie) {
+export function graficaMeses(serie, color = ROJO) {
   const { width: w, height: h } = TAM.meses;
   // Sin importe en ninguno de los meses no se dibuja nada: una gráfica de
   // ceros sugeriría que hubo actividad plana, y no la hubo.
@@ -119,7 +119,7 @@ export function graficaMeses(serie) {
     const altoBarra = (m.importe / max) * alto;
     // Un mes sin actividad se queda sin barra (importe 0), nunca con una falsa.
     if (altoBarra > 0) {
-      ctx.fillStyle = ROJO;
+      ctx.fillStyle = color;
       ctx.fillRect(x, padT + alto - altoBarra, barra, altoBarra);
     }
     const anio = m.key.slice(0, 4);
@@ -198,13 +198,13 @@ export function graficaDonutCategorias(filas, tam = TAM.donutMes) {
 /* Dibuja TODAS las gráficas del libro sobre el mismo lienzo y lo libera.
    Devuelve { meses, porMes: { "YYYY-MM": png|null } }. Un null significa
    «este mes no tiene importe»: la hoja no incrusta imagen. */
-export function renderGraficas({ metrics, meses }) {
+export function renderGraficas({ metrics, meses, color }) {
   try {
     const porMes = {};
     for (const [clave, resumen] of meses) {
       porMes[clave] = graficaDonutCategorias(resumen.categorias);
     }
-    return { meses: graficaMeses(metrics.serieMeses), porMes };
+    return { meses: graficaMeses(metrics.serieMeses, color), porMes };
   } finally {
     liberarLienzo();
   }
