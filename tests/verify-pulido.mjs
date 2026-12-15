@@ -295,9 +295,9 @@ await test("«Registrar» queda bloqueado y el aviso se muestra desde que llegan
   const accion = (vacio, incierto = null) => {
     const btnRegistrar = { disabled: false, textContent: "", innerHTML: "" };
     new Function(
-      "revisando", "registroIncierto", "btnRegistrar", "inventarioVacio", "cartItems", "money",
+      "revisando", "registroIncierto", "btnRegistrar", "inventarioVacio", "cartItems", "money", "actualizarBloqueoBeneficiario",
       `${extraerFuncion(appCode, "function actualizarAccionRegistro(")}; actualizarAccionRegistro();`
-    )(false, incierto, btnRegistrar, () => vacio, () => [200, 500], (n) => "$" + n);
+    )(false, incierto, btnRegistrar, () => vacio, () => [200, 500], (n) => "$" + n, () => {});
     return btnRegistrar;
   };
   assert.equal(accion(true).disabled, true);

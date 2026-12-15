@@ -179,6 +179,14 @@ const invProgress = $("#inv-progress");
 
 // Formulario: persona / categoría automática / fecha del vale
 const personaSelect = $("#persona");
+const personaCampo = $("#persona-campo");
+// Personal: bloque «Beneficiario … Cambiar ›» y su hoja de elección.
+const beneficiarioEl = $("#beneficiario");
+const beneficiarioNombre = $("#beneficiario-nombre");
+const beneficiarioCategoria = $("#beneficiario-categoria");
+const btnBeneficiarioCambiar = $("#beneficiario-cambiar");
+const benSheet = $("#ben-sheet");
+const benSheetLista = $("#ben-sheet-lista");
 const notasInput = $("#notas");
 const catAuto = $("#cat-auto");
 const fechaValeInput = $("#fecha-vale");
@@ -191,6 +199,7 @@ const fechaSwitchLabel = $("#fecha-switch-label");
 const toastEl = $("#toast");
 const confirmModal = $("#confirm-modal");
 const cPersona = $("#c-persona");
+const cPersonaEtiqueta = confirmModal.querySelector(".confirm-persona dt");
 const cCategoria = $("#c-categoria");
 const cVales = $("#c-vales");
 const cFolios = $("#c-folios");
@@ -262,6 +271,8 @@ const dashEmp = $("#dash-emp");
 const dashFam = $("#dash-fam");
 const dashSoc = $("#dash-soc");
 const dashSocCard = $("#dash-soc-card");
+const dashTit = $("#dash-tit");
+const dashTitCard = $("#dash-tit-card");
 const dashTop = $("#dash-top");
 const dashTopEmpty = $("#dash-top-empty");
 const dashVerTodos = $("#dash-vertodos");
@@ -469,8 +480,9 @@ function comprobarVersion(origen) {
 
 // ¿Se puede recargar ahora mismo sin que el usuario pierda nada?
 function isSafeToReload() {
-  // Registro a medio capturar: se perdería lo tecleado.
-  if (personaSelect.value) return false;
+  // Registro a medio capturar: se perdería lo tecleado. El beneficiario
+  // predeterminado de Personal no cuenta: está elegido sin que nadie lo toque.
+  if (personaSelect.value && !esPredeterminado(personaSelect.value)) return false;
   if (carrito.size > 0) return false;
   if (notasInput.value.trim()) return false;
   // No interrumpir consultas de registro ni perder la respuesta de un commit.
@@ -480,6 +492,7 @@ function isSafeToReload() {
   if (!confirmModal.hidden || !qrModal.hidden || !adminPinModal.hidden) return false;
   // Alta de una persona (Personal) o vista previa de una importación.
   if ((benModal && !benModal.hidden) || (impModal && !impModal.hidden)) return false;
+  if (benSheet && !benSheet.hidden) return false;
   // Importación de PDF en curso: el aviso de avance sigue visible.
   if (invProgress && !invProgress.hidden) return false;
   // Entrando con la cuenta: petición en vuelo o correo/contraseña tecleados.
@@ -699,29 +712,85 @@ function llenarPersonas(grupos, conAgregar) {
   if (conAgregar) personaSelect.add(new Option("＋ Agregar persona…", AGREGAR_PERSONA));
 }
 
+// --- Beneficiario predeterminado (sólo Personal; js/espacio.js) -------------
+// Spectro no tiene: todo esto queda inactivo y su Registro sigue igual.
+function predeterminado() {
+  return (ESP && ESP.predeterminado) || null;
+}
+function esPredeterminado(nombre) {
+  const pred = predeterminado();
+  return Boolean(pred && nombre === pred.nombre);
+}
+// Grupo del <select> (oculto en Personal) con el predeterminado primero.
+// Categorías del espacio: las tres de siempre y, en Personal, primero la del
+// titular («Titular»; las reglas sólo la admiten para él y sólo en Personal).
+function categoriasDelEspacio() {
+  const pred = predeterminado();
+  return pred && !CATEGORIAS.includes(pred.categoria) ? [pred.categoria, ...CATEGORIAS] : CATEGORIAS;
+}
+function grupoPredeterminado() {
+  const pred = predeterminado();
+  return pred ? [["Predeterminado", [pred]]] : [];
+}
+// Vuelve al predeterminado (registro nuevo, tras una entrega, «Limpiar»).
+function seleccionarPredeterminado() {
+  const pred = predeterminado();
+  if (!pred) return;
+  personaSelect.value = pred.nombre;
+  updateCategoriaAuto();
+}
+// El beneficiario no cambia mientras hay una consulta, una confirmación o una
+// escritura en curso (ni con un guardado anterior sin resolver).
+function beneficiarioBloqueado() {
+  return revisando || saving || commitsEnCurso > 0 || Boolean(registroIncierto) || !confirmModal.hidden;
+}
+function actualizarBloqueoBeneficiario() {
+  if (btnBeneficiarioCambiar) btnBeneficiarioCambiar.disabled = beneficiarioBloqueado();
+}
+
 function poblarPersonas() {
+  const pred = predeterminado();
+  personaCampo.hidden = Boolean(pred);
+  beneficiarioEl.hidden = !pred;
+  // Filtro «Categoría» del Historial con las del espacio (Personal: Titular).
+  filtroCategoria.replaceChildren();
+  fillSelect(filtroCategoria, categoriasDelEspacio(), true);
   if (ESP.catalogo === "fijo") {
     personaPorNombre = new Map(PERSONAS.map((p) => [p.nombre, p]));
     llenarPersonas(DEPARTAMENTOS.map((d) => [d, PERSONAS.filter((p) => p.depto === d)]), false);
     return;
   }
-  llenarPersonas([], true);
+  // El predeterminado está elegido desde el primer momento, sin esperar a
+  // que llegue el catálogo (y sin escribir nada).
+  if (pred) {
+    personaPorNombre = new Map([[pred.nombre, pred]]);
+    nombresCatalogo = [pred.nombre];
+  }
+  llenarPersonas(grupoPredeterminado(), true);
+  seleccionarPredeterminado();
   cargarCatalogoPersonal();
 }
 
 async function cargarCatalogoPersonal(seleccionar = null) {
   try {
     catalogoPersonal ||= await import("./catalogo.js");
-    const lista = await catalogoPersonal.cargarBeneficiarios(db, ESP.rutas.beneficiarios);
-    nombresCatalogo = lista.map((b) => b.nombre);
+    const pred = predeterminado();
+    const todos = await catalogoPersonal.cargarBeneficiarios(db, ESP.rutas.beneficiarios);
+    // Un documento con el mismo ID o nombre que el predeterminado es él: no se
+    // lista dos veces ni se puede ocultar.
+    const idPred = pred ? catalogoPersonal.idDeNombre(pred.nombre) : null;
+    const lista = pred ? todos.filter((b) => b.id !== idPred && b.nombre !== pred.nombre) : todos;
+    nombresCatalogo = [...(pred ? [pred.nombre] : []), ...lista.map((b) => b.nombre)];
     const activos = lista.filter((b) => b.activo !== false);
-    personaPorNombre = new Map(activos.map((b) => [b.nombre, b]));
+    personaPorNombre = new Map([...(pred ? [[pred.nombre, pred]] : []), ...activos.map((b) => [b.nombre, b])]);
     const previo = seleccionar || personaSelect.value;
-    llenarPersonas(CATEGORIAS.map((c) => [c, activos.filter((b) => b.categoria === c)]), true);
+    llenarPersonas([...grupoPredeterminado(), ...CATEGORIAS.map((c) => [c, activos.filter((b) => b.categoria === c)])], true);
     if (previo && personaPorNombre.has(previo)) personaSelect.value = previo;
+    else if (pred) personaSelect.value = pred.nombre;
     updateCategoriaAuto();
+    if (benSheet && !benSheet.hidden) pintarSheetBeneficiario();
     catalogoPersonal.renderCatalogoAdmin({
-      db, ruta: ESP.rutas.beneficiarios, getOperador: operadorActual, lista, showToast,
+      db, ruta: ESP.rutas.beneficiarios, getOperador: operadorActual, lista, showToast, predeterminado: pred,
       alCambiar: () => cargarCatalogoPersonal(),
     });
   } catch (err) {
@@ -735,12 +804,17 @@ async function cargarCatalogoPersonal(seleccionar = null) {
 }
 
 async function agregarPersona() {
-  personaSelect.value = "";
+  // Cancelar el alta deja la elección de antes (en Personal, el predeterminado
+  // si se llegó desde «＋ Agregar persona…» del <select>).
+  const pred = predeterminado();
+  const previo = personaSelect.value !== AGREGAR_PERSONA ? personaSelect.value : pred ? pred.nombre : "";
+  personaSelect.value = personaPorNombre.has(previo) ? previo : "";
   updateCategoriaAuto();
   try {
     catalogoPersonal ||= await import("./catalogo.js");
     const nueva = await catalogoPersonal.pedirBeneficiarioNuevo({
       db, ruta: ESP.rutas.beneficiarios, operador: operadorActual(), existentes: [...personaPorNombre.keys(), ...nombresCatalogo],
+      predeterminado: pred ? pred.nombre : null,
     });
     if (nueva) {
       await cargarCatalogoPersonal(nueva.nombre);
@@ -762,7 +836,9 @@ personaSelect.addEventListener("change", () => {
 });
 function updateCategoriaAuto() {
   const p = personaPorNombre.get(personaSelect.value);
-  $("#persona-resumen").hidden = !p;
+  // Personal enseña la elección en el bloque «Beneficiario», no aquí.
+  $("#persona-resumen").hidden = !p || Boolean(predeterminado());
+  pintarBeneficiario(p);
   if (p) {
     catAuto.textContent = p.categoria;
     catAuto.className = "cat-auto badge badge--" + catSlug(p.categoria);
@@ -783,6 +859,96 @@ function actualizarVehiculo(p) {
   // Obligatorio, pero con el aviso de la app (no el globo nativo del navegador).
   vehiculoSelect.setAttribute("aria-required", String(lista.length > 0));
   vehiculoCampo.hidden = lista.length === 0;
+}
+
+// Bloque «Beneficiario» de Personal: nombre y, si no es el predeterminado, su
+// categoría (la del catálogo, que es la que se guarda en el vale).
+function pintarBeneficiario(p) {
+  if (!predeterminado()) return;
+  const otro = Boolean(p) && !esPredeterminado(p.nombre);
+  beneficiarioNombre.textContent = p ? p.nombre : "Elige a quién se entrega";
+  beneficiarioCategoria.hidden = !otro;
+  beneficiarioCategoria.textContent = otro ? p.categoria : "";
+  beneficiarioCategoria.className = otro ? "badge badge--" + catSlug(p.categoria) : "badge";
+  beneficiarioEl.classList.toggle("beneficiario--otro", otro);
+  btnBeneficiarioCambiar.setAttribute("aria-label", `Cambiar beneficiario${p ? ` (ahora: ${p.nombre})` : ""}`);
+}
+
+// Hoja «Beneficiario»: el predeterminado primero, luego las personas visibles
+// del catálogo, «＋ Agregar persona» y «Cancelar» (no cambia nada).
+function pintarSheetBeneficiario() {
+  const actual = personaSelect.value;
+  const opciones = [...personaPorNombre.values()].map((p) => {
+    const li = document.createElement("li");
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "sheet-opcion";
+    b.dataset.nombre = p.nombre;
+    b.setAttribute("aria-pressed", String(p.nombre === actual));
+    const nombre = document.createElement("span");
+    nombre.className = "sheet-opcion-nombre";
+    nombre.textContent = p.nombre;
+    const etiqueta = document.createElement("span");
+    if (esPredeterminado(p.nombre)) {
+      etiqueta.className = "sheet-opcion-tag";
+      etiqueta.textContent = "Predeterminado";
+    } else {
+      etiqueta.className = "badge badge--" + catSlug(p.categoria);
+      etiqueta.textContent = p.categoria;
+    }
+    const marca = document.createElement("span");
+    marca.className = "sheet-opcion-check";
+    marca.setAttribute("aria-hidden", "true");
+    marca.textContent = "✓";
+    b.append(nombre, etiqueta, marca);
+    li.append(b);
+    return li;
+  });
+  benSheetLista.replaceChildren(...opciones);
+}
+
+function abrirSheetBeneficiario() {
+  if (!predeterminado() || beneficiarioBloqueado()) return;
+  pintarSheetBeneficiario();
+  benSheet.hidden = false;
+  document.body.classList.add("sheet-abierta");
+  const elegido = benSheetLista.querySelector('[aria-pressed="true"]') || benSheetLista.querySelector("button");
+  if (elegido) elegido.focus({ preventScroll: true });
+}
+
+function cerrarSheetBeneficiario() {
+  if (benSheet.hidden) return;
+  benSheet.hidden = true;
+  document.body.classList.remove("sheet-abierta");
+  if (!beneficiarioEl.hidden) btnBeneficiarioCambiar.focus({ preventScroll: true });
+}
+
+if (benSheet) {
+  btnBeneficiarioCambiar.addEventListener("click", abrirSheetBeneficiario);
+  benSheetLista.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-nombre]");
+    if (!b) return;
+    // Por si una escritura empezó con la hoja abierta: no se cambia nada.
+    if (!beneficiarioBloqueado() && personaPorNombre.has(b.dataset.nombre)) {
+      personaSelect.value = b.dataset.nombre;
+      updateCategoriaAuto();
+    }
+    cerrarSheetBeneficiario();
+  });
+  $("#ben-sheet-cancelar").addEventListener("click", cerrarSheetBeneficiario);
+  $("#ben-sheet-agregar").addEventListener("click", () => {
+    if (beneficiarioBloqueado()) return cerrarSheetBeneficiario();
+    benSheet.hidden = true;
+    document.body.classList.remove("sheet-abierta");
+    agregarPersona();
+  });
+  // Tocar fuera de la hoja o Escape: lo mismo que «Cancelar».
+  benSheet.addEventListener("click", (e) => {
+    if (e.target === benSheet) cerrarSheetBeneficiario();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !benSheet.hidden) cerrarSheetBeneficiario();
+  });
 }
 
 // Fecha del vale por defecto = hoy (oculta salvo que se active el backdating).
@@ -844,7 +1010,12 @@ for (const monto of MONTOS) {
   denomButtons.push(btn);
 }
 
-if (btnLimpiar) btnLimpiar.addEventListener("click", clearCart);
+// «Limpiar»: vacía los montos y, en Personal, vuelve al beneficiario
+// predeterminado (en Spectro la persona elegida se queda, como siempre).
+if (btnLimpiar) btnLimpiar.addEventListener("click", () => {
+  clearCart();
+  if (!beneficiarioBloqueado()) seleccionarPredeterminado();
+});
 
 /* ¿El servidor ya respondió y el COUNT total del inventario es 0?
    Sale de lo que inventario.js ya expone, sin consultas nuevas: se leyó bien
@@ -888,6 +1059,7 @@ function renderExistenciasRegistro() {
 }
 
 function actualizarAccionRegistro() {
+  actualizarBloqueoBeneficiario();
   if (revisando) return;
   if (registroIncierto) {
     btnRegistrar.disabled = true;
@@ -1133,6 +1305,7 @@ valeForm.addEventListener("submit", async (e) => {
   revisando = true;
   btnRegistrar.disabled = true;
   btnRegistrar.innerHTML = '<span class="spinner"></span> Consultando inventario…';
+  actualizarBloqueoBeneficiario();
   let revision;
   try {
     revision = await revisarInventario(items);
@@ -1244,7 +1417,9 @@ const MSG_SIN_CONSULTA =
   "No pudimos consultar las existencias. Revisa tu conexión e inténtalo de nuevo.";
 
 function validarBase(d) {
-  if (!d.nombre || !CATEGORIAS.includes(d.categoria)) return "Selecciona una persona del directorio.";
+  // «Titular» sólo vale para el titular de Personal (las reglas exigen lo mismo).
+  const titular = esPredeterminado(d.nombre) && d.categoria === predeterminado().categoria;
+  if (!d.nombre || !(CATEGORIAS.includes(d.categoria) || titular)) return "Selecciona una persona del directorio.";
   if (!d.registradoPor || !d.registradoPorUid || d.registradoPor.length > 100) {
     return "No se reconoce la cuenta con la que entraste. Cierra la app y vuelve a abrirla.";
   }
@@ -1259,6 +1434,8 @@ function validarBase(d) {
 // después de guardar; ahora se reserva antes de confirmar, así que se puede
 // enseñar cuál es el vale de papel que se va a entregar.
 function openConfirm(base, items, picks) {
+  // Personal: «Beneficiario» (el titular sale con su categoría, «Titular»).
+  cPersonaEtiqueta.textContent = predeterminado() ? "Beneficiario" : "Persona";
   cPersona.textContent = base.nombre;
   cCategoria.textContent = base.categoria;
   cVehiculoRow.hidden = !base.vehiculo;
@@ -1274,10 +1451,12 @@ function openConfirm(base, items, picks) {
   });
   cRegistrado.textContent = base.registradoPor;
   confirmModal.hidden = false;
+  actualizarBloqueoBeneficiario();
 }
 
 function closeConfirm() {
   confirmModal.hidden = true;
+  actualizarBloqueoBeneficiario();
 }
 
 // Folios reservados, en la misma confirmación: UN RENGLÓN POR VALE con su
@@ -1490,6 +1669,7 @@ async function doSave() {
     btnConfirmar.disabled = false;
     btnCancelar.disabled = false;
     btnConfirmar.textContent = "Confirmar";
+    actualizarBloqueoBeneficiario();
   }
 }
 
@@ -1521,6 +1701,7 @@ async function completarRegistro(reg) {
   valeForm.reset();
   clearCart(); // también restaura el texto de «Registrar»
   updateCategoriaAuto();
+  seleccionarPredeterminado(); // Personal: la próxima entrega vuelve al titular
   fechaAnteriorToggle.checked = false;
   fechaValeInput.value = todayInput();
   updateFechaToggle(); // oculta el picker, quita el resaltado y restaura la etiqueta
@@ -2663,7 +2844,7 @@ function renderDashboard() {
   const personas = [...new Set(records.map((r) => r.nombre).filter(Boolean))]
     .sort((a, b) => a.localeCompare(b, "es"));
   const tipos = [...new Set(records.map((r) => r.categoria).filter(Boolean))]
-    .sort((a, b) => CATEGORIAS.indexOf(a) - CATEGORIAS.indexOf(b));
+    .sort((a, b) => categoriasDelEspacio().indexOf(a) - categoriasDelEspacio().indexOf(b));
   fillDashSelect(dashPersona, personas, f.persona);
   fillDashSelect(dashTipo, tipos, f.tipo);
   dashFrom.value = f.dateFrom;
@@ -2689,6 +2870,10 @@ function renderDashboard() {
   dashFam.textContent = `${cat("Familia").count} · ${money(cat("Familia").total)}`;
   dashSoc.textContent = `${cat("Socio").count} · ${money(cat("Socio").total)}`;
   dashSocCard.hidden = cat("Socio").count === 0;
+  // Personal: la tarjeta del titular, siempre (es su uso principal).
+  const pred = predeterminado();
+  dashTitCard.hidden = !pred;
+  if (pred) dashTit.textContent = `${cat(pred.categoria).count} · ${money(cat(pred.categoria).total)}`;
 
   const ranking = aggregateTopRequesters(filtered);
   // Color fijo por solicitante (no depende de filtros): el mismo en Top, gráfica y leyenda.
@@ -3496,6 +3681,7 @@ function groupSum(vales, keyFn) {
 
 // Sufijo de clase CSS por categoría (badge--*, row-*).
 function catSlug(categoria) {
+  if (categoria === "Titular") return "titular"; // sólo Personal
   if (categoria === "Familia") return "familia";
   if (categoria === "Socio") return "socio";
   return "empleado";

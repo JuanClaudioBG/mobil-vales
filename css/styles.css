@@ -22,6 +22,7 @@
   --empleado: #3d8bfd;
   --familia: #26a269;
   --socio: #9b7bf0;
+  --titular: #e0b44c; /* sólo Personal: el titular (beneficiario predeterminado) */
   --radius: 12px;
   --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
@@ -328,6 +329,9 @@ td.notas {
 }
 .badge--socio {
   background: var(--socio);
+}
+.badge--titular {
+  background: var(--titular);
 }
 
 .btn-eliminar {
@@ -1038,6 +1042,9 @@ tr.row-familia td {
 }
 tr.row-socio td {
   background: rgba(155, 123, 240, 0.1);
+}
+tr.row-titular td {
+  background: rgba(224, 180, 76, 0.09);
 }
 
 /* --- Dashboard ------------------------------------------------------ */
@@ -2005,7 +2012,8 @@ button.lb-row.lb-row--selected {
   .dash-stat-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .dash-stat-grid #dash-soc-card:not([hidden]) {
+  .dash-stat-grid #dash-soc-card:not([hidden]),
+  .dash-stat-grid #dash-tit-card:not([hidden]) {
     grid-column: 1 / -1;
   }
   .lb-name {
@@ -3170,3 +3178,110 @@ body.selector-abierto { overflow: hidden; }
 .ben-categorias legend { color: var(--muted); font-size: 0.85rem; padding: 0 0.3rem; }
 .ben-categorias label { display: flex; align-items: center; gap: 0.5rem; font-weight: 600; }
 .ben-categorias input { width: auto; min-height: 0; }
+
+/* Personal · Registro: beneficiario predeterminado («Cambiar ›»). Compacto
+   para no competir con los montos; el acento marino sólo en el borde. */
+.registro-persona:has(> .beneficiario:not([hidden])) { padding-bottom: 0.85rem; }
+.beneficiario {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  padding: 0.55rem 0.4rem 0.55rem 0.9rem;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent-text);
+  border-radius: 10px;
+  background: rgba(var(--accent-rgb), 0.14);
+}
+.beneficiario-texto { flex: 1; min-width: 0; }
+.beneficiario-etiqueta {
+  display: block;
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.beneficiario-nombre {
+  display: block;
+  margin-top: 0.1rem;
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.beneficiario .badge { flex-shrink: 0; color: var(--bg); }
+/* Con ID: la regla AA de botones (`button:not(…)`, 1.2rem) no aplica aquí. */
+#beneficiario-cambiar {
+  flex-shrink: 0;
+  min-height: 44px;
+  padding: 0.5rem 0.6rem;
+  font-size: 0.92rem;
+  line-height: 1.2;
+  background: transparent;
+  color: var(--accent-text);
+  font-weight: 700;
+  white-space: nowrap;
+}
+#beneficiario-cambiar:hover:not(:disabled) { background: rgba(var(--accent-rgb), 0.25); filter: none; }
+
+/* Hoja inferior (iPhone): sube desde abajo; en pantallas anchas, centrada. */
+.modal--sheet { align-items: flex-end; padding: 0; }
+body.sheet-abierta { overflow: hidden; }
+.sheet-card {
+  width: min(520px, 100%);
+  max-height: 85dvh;
+  display: flex;
+  flex-direction: column;
+  padding: 0.5rem 1rem calc(1rem + env(safe-area-inset-bottom, 0px));
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-bottom: none;
+  border-radius: 16px 16px 0 0;
+  box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.45);
+  animation: sheet-sube 0.2s ease-out;
+}
+@keyframes sheet-sube { from { transform: translateY(24px); opacity: 0.6; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .sheet-card { animation: none; } }
+@media (min-width: 640px) {
+  .modal--sheet { align-items: center; padding: 1rem; }
+  .sheet-card { border-bottom: 1px solid var(--border); border-radius: var(--radius); }
+}
+.sheet-asa { width: 36px; height: 4px; margin: 0.2rem auto 0.7rem; border-radius: 2px; background: var(--border); }
+.sheet-card h2 { margin: 0 0 0.75rem; font-size: 1.05rem; text-align: center; }
+.sheet-lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.4rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+#ben-sheet .sheet-opcion {
+  font-size: 1rem;
+  font-weight: 600;
+  width: 100%;
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.6rem 0.85rem;
+  text-align: left;
+  background: var(--surface-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.sheet-opcion[aria-pressed="true"] { border-color: var(--accent-text); background: rgba(var(--accent-rgb), 0.28); }
+.sheet-opcion-nombre { flex: 1; min-width: 0; font-weight: 700; overflow-wrap: anywhere; }
+.sheet-opcion-tag { flex-shrink: 0; color: var(--accent-text); font-size: 0.78rem; font-weight: 700; }
+.sheet-opcion .badge { flex-shrink: 0; color: var(--bg); }
+.sheet-opcion-check { flex-shrink: 0; width: 1rem; color: var(--accent-text); font-weight: 800; visibility: hidden; }
+.sheet-opcion[aria-pressed="true"] .sheet-opcion-check { visibility: visible; }
+.sheet-acciones { display: grid; gap: 0.5rem; margin-top: 0.8rem; }
+#ben-sheet .sheet-acciones button { min-height: 48px; font-size: 1rem; font-weight: 700; }
+#ben-sheet .sheet-cancelar { background: transparent; color: var(--muted); }
+#ben-sheet .sheet-cancelar:hover { color: var(--text); filter: none; }
+
+/* Admin · catálogo: el predeterminado, fijo y sin «Ocultar». */
+.ben-estado--predeterminado { color: var(--accent-text); font-weight: 700; }

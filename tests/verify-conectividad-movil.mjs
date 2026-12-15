@@ -411,7 +411,7 @@ await testAsync("doSave real vincula cada ID generado con su inventario en el mi
     commitConTiempo: async () => { commits++; return { ok: true }; },
     money, sum: (a) => a.reduce((s, n) => s + n, 0),
     marcarAsignadosLocal: noop, closeConfirm: noop, valeForm: { reset: noop }, clearCart: noop,
-    updateCategoriaAuto: noop, fechaAnteriorToggle: {}, fechaValeInput: {}, todayInput: () => "2026-11-15",
+    updateCategoriaAuto: noop, seleccionarPredeterminado: noop, actualizarBloqueoBeneficiario: noop, fechaAnteriorToggle: {}, fechaValeInput: {}, todayInput: () => "2026-11-15",
     updateFechaToggle: noop, personaSelect: { focus: noop }, showToast: noop, loadVales: async () => {},
     openQrModal: noop, ESP: { prefijoCodigo: "COMBUSA-" },
     console: { error: (e) => { throw e; } },

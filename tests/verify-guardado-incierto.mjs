@@ -111,7 +111,7 @@ function cliente({ commitImpl, leerVale = async () => ({ exists: () => false }) 
     closeConfirm() {}, valeForm: { reset: () => reg.resets++ },
     clearCart() { ctx.carrito = []; ctx.actualizarAccionRegistro(); },
     cartItems: () => [...ctx.carrito],
-    updateCategoriaAuto() {}, fechaAnteriorToggle: {}, fechaValeInput: {},
+    updateCategoriaAuto() {}, seleccionarPredeterminado() {}, actualizarBloqueoBeneficiario() {}, fechaAnteriorToggle: {}, fechaValeInput: {},
     todayInput: () => "2026-11-15", updateFechaToggle() {}, personaSelect: { focus() {} },
     showToast: (m) => reg.toasts.push(m),
     loadVales: async () => { reg.loads++; },

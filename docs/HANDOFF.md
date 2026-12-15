@@ -9,16 +9,33 @@ ninguna auditoría: los resultados están aquí.
 | Pieza | Estado |
 | --- | --- |
 | Reglas de Firestore | **F2**: ruleset `240c94b0-464c-4a4a-800f-3b911e576f6a` (= `firestore.rules`, SHA-256 `97a077be…`), publicadas el 14 dic 2026 a las 19:04 CST. Sin cuenta, todo da 403. |
-| App (GitHub Pages) | `version.json` = `2026-12-14-2`; `main` = `origin/main` = `6185862`. |
+| App (GitHub Pages) | Publicada: `version.json` = `2026-12-14-2`. **Preparada sin publicar:** `2026-12-15-1`, con el beneficiario predeterminado y la categoría «Titular» (ver abajo). |
 | Autenticación (F1) | **Publicada y operativa** desde el 14 dic, 17:36 CST: correo y contraseña, dos cuentas (operador 1 y operador 2, UID en `operadores()`), anónimo apagado, protección contra enumeración y PIN local por dispositivo (`docs/acceso.md`). |
 | Spectro y Personal | **Publicados** (`docs/espacios.md`). Spectro en `vales/` e `inventario/`, igual que siempre. Personal en `espacios/personal/…`, todavía sin datos. |
 | Registro global | **Completado y verificado** el 15 dic: 710 códigos en `codigos/` y 710 números en `folios/`, uno por cada folio de Spectro anterior a F2. `control/registroGlobal.completo = true`. |
 | Importación de Personal | **Habilitada**: las reglas la abren con `control/registroGlobal.completo`. Aún no se ha importado ningún PDF real de Personal. |
 | Respaldo cifrado | **Actualizado**: `respaldo-20261215-171447Z` en `RespaldoVales.dmg` (AES-256), tomado justo antes del registro global. El del 13 dic se conserva intacto. Detalle en `docs/respaldo.md`. |
 
-Rama local `f2-espacios` = `main` + `4892009` (corrección de la herramienta de
-registro) + la documentación de este cierre. **Sin push.** Ninguno de los dos
-commits cambia la app publicada.
+`4892009` (corrección de la herramienta de registro) y `e677ffa` (la
+documentación de este cierre) ya están en `main` y `origin/main`: el push se
+hizo el 15 dic. Ninguno de los dos cambió la app publicada.
+
+## Beneficiario predeterminado de Personal (15 dic 2026)
+
+- **Qué cambia.** Registro de Personal trae al titular elegido y vuelve a él tras cada entrega. Para elegir a otra persona, «Cambiar ›» abre una hoja inferior. Detalle en `docs/espacios.md` («Uso»).
+- **Cómo se guarda.**
+  - El titular es configuración del cliente (`ESPACIOS.personal.predeterminado`), no un documento: no hay escrituras ni duplicados.
+  - Sus vales llevan la categoría propia `Titular`, que eligió el usuario en lugar de «Familia».
+  - **Reglas:** `isValidCategoria(espacio)` admite `Titular` sólo en Personal y sólo con el nombre del titular. El bloque de Personal se regeneró con el generador. Spectro y el catálogo no la admiten.
+  - No se tocaron folios, registro global, anulaciones, importador, acceso ni documentos existentes.
+- **Publicación pendiente de autorización.** Primero las reglas y después la app. La app de hoy funciona igual con las reglas nuevas, pero la nueva necesita esas reglas para registrar al titular.
+- **Spectro** no cambia: no tiene predeterminado y su Registro sigue igual.
+- **Pruebas.**
+  - `verify-beneficiario-ui` (nueva): dos operadores, Titular en confirmación, Historial, Dashboard y Excel, y diseño a 360, 390 y 430 px.
+  - `verify-reglas-espacios` §10: Titular sólo en Personal y sólo para el titular.
+  - `verify-espacios` §7: nombre de las reglas = nombre de `js/espacio.js`.
+  - `verify-personal-ui`, adaptada.
+  - La suite aislada completa pasa.
 
 ## Registro global del 15 dic 2026 (11:14–11:17 CST)
 
@@ -51,7 +68,7 @@ Con autorización expresa, en este orden:
 
 ## Pendientes conocidos
 
-1. **Push** de `f2-espacios` (corrección y documentación): requiere autorización y no afecta a la app.
+1. ~~**Push** de la corrección y la documentación~~: hecho (`e677ffa` en `origin/main`).
 2. **Guardar el respaldo**: desmontar la imagen y copiar `RespaldoVales.dmg` (cifrado) a un segundo lugar, si no se ha hecho ya.
 3. **Próximo respaldo**: el del 15 dic es anterior al registro global. El siguiente ya incluirá `codigos/`, `folios/` y `control/`. En Spark no hay respaldos automáticos; se sugiere uno semanal.
 4. **Firestore**: la protección contra eliminación sigue desactivada (`docs/respaldo.md` §0) y no hay PITR.
@@ -59,7 +76,7 @@ Con autorización expresa, en este orden:
 6. **Primer PDF real de Personal**: aún no existe. El importador usa el formato de Combusa y bloquea y explica lo incompatible.
 7. **Privacidad**: el QR se ve en la miniatura del selector de apps de iOS (`docs/acceso.md` §9).
 8. **Idempotencia de entregas**: una operación identificable que sobreviva a recargas. El bloqueo `registroIncierto` tampoco sobrevive a recargar. Quedó acordado para después de F1.
-9. **`tests/verify-robustez.mjs`**: falla desde el 1 dic por usar el reloj real. Hay una corrección validada, sin aplicar.
+9. ~~**`tests/verify-robustez.mjs`**~~: ya no está pendiente. El reloj fijo de F0 (`f8e19b5`, 12 dic) está en `main` y la prueba pasa (28/28 el 15 dic).
 
 ## Para retomar
 

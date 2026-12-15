@@ -31,6 +31,7 @@ const COLOR_CATEGORIA = {
   Empleado: "#3aa0ff",
   Familia: "#22c98e",
   Socio: "#7c4dff",
+  Titular: "#d4a017", // sólo Personal
 };
 const COLOR_OTRO = "#b0b8c4";
 

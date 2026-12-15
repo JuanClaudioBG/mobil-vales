@@ -132,7 +132,18 @@
         <!-- Formulario de captura ----------------------------------->
         <form id="vale-form" class="card form-grid">
           <div class="registro-persona full">
-            <label>
+            <!-- Sólo Personal: beneficiario predeterminado; «Cambiar» abre la
+                 hoja #ben-sheet. El <select> de abajo sigue guardando la
+                 elección, pero en Personal queda oculto. -->
+            <div id="beneficiario" class="beneficiario" hidden>
+              <div class="beneficiario-texto">
+                <span class="beneficiario-etiqueta">Beneficiario</span>
+                <strong id="beneficiario-nombre" class="beneficiario-nombre">—</strong>
+              </div>
+              <span id="beneficiario-categoria" class="badge" hidden></span>
+              <button type="button" id="beneficiario-cambiar" class="beneficiario-cambiar" aria-haspopup="dialog" aria-controls="ben-sheet">Cambiar <span aria-hidden="true">›</span></button>
+            </div>
+            <label id="persona-campo">
               Persona
               <select id="persona" required>
                 <option value="" disabled selected>Selecciona una persona…</option>
@@ -268,6 +279,11 @@
               <strong id="dash-total">$0</strong>
               <span id="dash-trend" class="stat-trend" hidden></span>
             </div>
+          </div>
+          <!-- Sólo Personal: el titular (beneficiario predeterminado). -->
+          <div class="stat-card" id="dash-tit-card" hidden>
+            <span class="stat-label">Titular</span>
+            <strong id="dash-tit">0 · $0</strong>
           </div>
           <div class="stat-card">
             <span class="stat-label">Empleados</span>
@@ -559,6 +575,18 @@
           <div class="modal-actions">
             <button type="button" id="admin-pin-cancel" class="btn-secondary">Cancelar</button>
             <button type="button" id="admin-pin-ok">Confirmar</button>
+          </div>
+        </div>
+      </div>
+      <!-- Personal: elegir beneficiario (hoja inferior en el iPhone) ---->
+      <div id="ben-sheet" class="modal modal--sheet" role="dialog" aria-modal="true" aria-labelledby="ben-sheet-titulo" hidden>
+        <div class="sheet-card">
+          <div class="sheet-asa" aria-hidden="true"></div>
+          <h2 id="ben-sheet-titulo">Beneficiario</h2>
+          <ul id="ben-sheet-lista" class="sheet-lista"></ul>
+          <div class="sheet-acciones">
+            <button type="button" id="ben-sheet-agregar" class="btn-secondary">＋ Agregar persona</button>
+            <button type="button" id="ben-sheet-cancelar" class="sheet-cancelar">Cancelar</button>
           </div>
         </div>
       </div>

@@ -22,6 +22,8 @@
 //    7. cliente de F1 contra reglas F2: registra y anula igual; su
 //       importación (sin huella) ya no entra;
 //    8. lecturas: sólo los operadores leen Personal y los registros;
+//   10. categoría 'Titular': sólo en Personal y sólo para el beneficiario
+//       predeterminado; Spectro y el catálogo no la admiten;
 //    9. los documentos que construye el cliente (js/importacion-plan.js), en
 //       lotes de 10, pasan tal cual;
 //   10. recuperación: con las reglas de F1 (R2) de nuevo, Spectro registra y
@@ -34,6 +36,7 @@ import { createHash, webcrypto } from "node:crypto";
 import * as plan from "../js/importacion-plan.js";
 import { OP1, OP2, AJENO, cabeceraDe, cargarReglas, reglasDePrueba } from "./apoyo/identidad.mjs";
 import { regenerar } from "../herramientas/reglas/espacios.mjs";
+import { ESPACIOS } from "../js/espacio.js";
 
 const HOST = process.env.FIRESTORE_EMULATOR_HOST;
 if (!HOST || !/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(HOST)) {
@@ -583,5 +586,42 @@ await prueba("con R2 Spectro registra y anula; nada se pierde; al volver a F2 to
   aceptado(await commit([wAnular("personal", "PV"), wDevolver("personal", "720002", "PV")]), "F2 otra vez: Personal anula");
   aceptado(await commit(importar("personal", "720003")), "F2 otra vez: Personal importa");
 });
+
+// ---------------------------------------------------------------------------------
+console.log("\n== 10. Categoría Titular (sólo Personal, sólo el predeterminado) ==");
+{
+  const TIT = ESPACIOS.personal.predeterminado;
+  assert.equal(TIT.categoria, "Titular");
+  assert.equal(ESPACIOS.spectro.predeterminado, null);
+  const altaDe = (esp, valeId, folio, lote, persona, categoria) =>
+    [wAsignar(esp, folio, valeId, lote, persona), wVale(esp, valeId, folio, lote, persona, categoria)];
+  await prueba("Personal: el titular con 'Titular' se registra y se anula", async () => {
+    await sembrarFolio("personal", "730001");
+    aceptado(await commit(altaDe("personal", "TV1", "730001", "lote-t", TIT.nombre, "Titular")), "alta del titular");
+    assert.equal((await leer("espacios/personal/vales/TV1")).categoria, "Titular");
+    aceptado(await commit([wAnular("personal", "TV1"), wDevolver("personal", "730001", "TV1")]), "anular al titular");
+  });
+  await prueba("Personal: 'Titular' con otro nombre se rechaza; las tres de siempre siguen", async () => {
+    await sembrarFolio("personal", "730002");
+    denegado(await commit(altaDe("personal", "TV2", "730002", "lote-t2", "Ana Pérez", "Titular")), "otra persona como Titular");
+    denegado(await commit(altaDe("personal", "TV2", "730002", "lote-t2", TIT.nombre.toLowerCase(), "Titular")), "otra grafía del nombre");
+    for (const [i, c] of ["Empleado", "Familia", "Socio"].entries()) {
+      await sembrarFolio("personal", `73001${i}`);
+      aceptado(await commit(altaDe("personal", `TC${i}`, `73001${i}`, `lote-c${i}`, "Ana Pérez", c)), `Personal · ${c}`);
+    }
+    denegado(await commit(altaDe("personal", "TV3", "730002", "lote-t3", "Ana Pérez", "Otra")), "categoría inexistente");
+  });
+  await prueba("Spectro no admite 'Titular' (ni para el titular); su categoría de siempre sí", async () => {
+    await sembrarFolio("spectro", "730003");
+    denegado(await commit(altaDe("spectro", "SV1", "730003", "lote-s", TIT.nombre, "Titular")), "Spectro · Titular");
+    aceptado(await commit(altaDe("spectro", "SV1", "730003", "lote-s", TIT.nombre, "Familia")), "Spectro · Familia");
+    assert.equal(await leer("espacios/personal/vales/SV1"), null);
+  });
+  await prueba("el catálogo de beneficiarios no admite 'Titular'", async () => {
+    denegado(await commit([wBen("otra-persona", { nombre: "Otra Persona", categoria: "Titular" })]), "alta como Titular");
+    aceptado(await commit([wBen("otra-persona", { nombre: "Otra Persona", categoria: "Familia" })]), "alta normal");
+    denegado(await commit([{ update: { name: nombre("espacios/personal/beneficiarios/otra-persona"), fields: fields({ categoria: "Titular" }) }, updateMask: { fieldPaths: ["categoria"] } }]), "pasar a Titular");
+  });
+}
 
 console.log(`\n✅ ${n} comprobaciones de espacios y registro global OK (emulador; datos ficticios)`);

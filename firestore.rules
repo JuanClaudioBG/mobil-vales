@@ -45,7 +45,10 @@ rules_version = '2';
 //  ID de documento: automático (addDoc)
 //  Campos:
 //    - nombre:         string   (requerido, 1..100)
-//    - categoria:      string   (requerido, en ['Empleado','Familia','Socio'])
+//    - categoria:      string   (requerido, en ['Empleado','Familia','Socio'];
+//                                 sólo en Personal, además 'Titular' para el
+//                                 beneficiario predeterminado: ver
+//                                 isValidCategoria)
 //    - monto:          number   (requerido, en [200, 300, 500, 1000, 4000])
 //    - fechaVale:      timestamp(requerido; fecha del vale elegida por el usuario)
 //    - createdAt:      timestamp(requerido; serverTimestamp() del sistema)
@@ -221,12 +224,23 @@ service cloud.firestore {
                request.resource.data.vencimiento.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')));
     }
 
+    // Categoría del vale. Spectro: sus tres de siempre. Personal: además
+    // 'Titular', reservada al beneficiario predeterminado (el mismo nombre que
+    // ESPACIOS.personal.predeterminado en js/espacio.js). El catálogo de
+    // beneficiarios no la admite: nadie más puede llevarla.
+    function isValidCategoria(espacio) {
+      return request.resource.data.categoria in ['Empleado', 'Familia', 'Socio'] ||
+             (espacio == 'personal' &&
+              request.resource.data.categoria == 'Titular' &&
+              request.resource.data.nombre == 'Juan Claudio Belloc');
+    }
+
     // Campos comunes a create y update.
-    function hasValidCommonFields() {
+    function hasValidCommonFields(espacio) {
       return request.resource.data.keys().hasAll(
                ['nombre', 'categoria', 'monto', 'registradoPor']) &&
              isValidString('nombre', 1, 100) &&
-             (request.resource.data.categoria in ['Empleado', 'Familia', 'Socio']) &&
+             isValidCategoria(espacio) &&
              // NO quitar 4000: la interfaz ya no lo ofrece (ver MONTOS en
              // config.js), pero hay vales históricos con ese monto y esta
              // función también valida los UPDATE, así que sin 4000 dejarían de
@@ -245,9 +259,9 @@ service cloud.firestore {
     // UPDATE: tolera documentos ANTIGUOS (campo 'fecha' en vez de 'fechaVale',
     // y sin 'createdAt'). Así se pueden anular vales guardados con el esquema
     // anterior sin relajar la validación de los documentos nuevos.
-    function isValidUpdatedVale() {
+    function isValidUpdatedVale(espacio) {
       return hasOnlyAllowedFields() &&
-             hasValidCommonFields() &&
+             hasValidCommonFields(espacio) &&
              // Con .get(campo, null): leer directamente un campo que no existe
              // da un ERROR de evaluación (no `false`), y eso impedía anular
              // justo los vales antiguos que sólo tienen 'fecha'.
@@ -295,7 +309,7 @@ service cloud.firestore {
       // sólo consultan resource en UPDATE: omitir esquema/folio no abre un alta.
       function isValidNewVale(valeId) {
         return hasOnlyAllowedFields() &&
-               hasValidCommonFields() &&
+               hasValidCommonFields('spectro') &&
                valeId.matches('^[A-Za-z0-9_-]{1,64}$') &&
                request.resource.data.esquema == 2 &&
                request.resource.data.monto in [200, 300, 500, 1000] &&
@@ -354,7 +368,7 @@ service cloud.firestore {
       }
 
       function isValidValeAnnulment(valeId) {
-        return isValidUpdatedVale() &&
+        return isValidUpdatedVale('spectro') &&
                // Un vale se anula UNA sola vez. Sin esto, un dispositivo con la
                // lista desactualizada podía "volver a anular" un vale ya anulado
                // y, de paso, devolver al inventario un folio que para entonces
@@ -677,7 +691,7 @@ service cloud.firestore {
       // sólo consultan resource en UPDATE: omitir esquema/folio no abre un alta.
       function isValidNewVale(valeId) {
         return hasOnlyAllowedFields() &&
-               hasValidCommonFields() &&
+               hasValidCommonFields('personal') &&
                valeId.matches('^[A-Za-z0-9_-]{1,64}$') &&
                request.resource.data.esquema == 2 &&
                request.resource.data.monto in [200, 300, 500, 1000] &&
@@ -736,7 +750,7 @@ service cloud.firestore {
       }
 
       function isValidValeAnnulment(valeId) {
-        return isValidUpdatedVale() &&
+        return isValidUpdatedVale('personal') &&
                // Un vale se anula UNA sola vez. Sin esto, un dispositivo con la
                // lista desactualizada podía "volver a anular" un vale ya anulado
                // y, de paso, devolver al inventario un folio que para entonces

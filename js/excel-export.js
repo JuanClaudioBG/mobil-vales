@@ -68,6 +68,7 @@ const XLS_CATEGORIA = {
   Empleado: "FFE3F2FD", // azul claro
   Familia: "FFE8F5E9",  // verde claro
   Socio: "FFEDE7F6",    // morado claro
+  Titular: "FFFFF4D6",  // ámbar claro (sólo Personal)
 };
 const MESES_CORTOS = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
 

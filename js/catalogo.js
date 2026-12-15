@@ -10,6 +10,9 @@
 //    (D2); las reglas lo impiden.
 //  · Retirar a alguien = ocultarlo (activo: false). No se borra: sus vales
 //    siguen mostrando su nombre y el Dashboard conserva su color.
+//  · El beneficiario predeterminado (ESPACIOS.personal.predeterminado) NO es
+//    un documento: no se puede dar de alta otra vez ni ocultar. Si existiera
+//    un documento con su mismo ID, la app lo trata como él (sin duplicarlo).
 // ============================================================================
 import {
   collection,
@@ -43,12 +46,13 @@ export function limpiarNombre(nombre) {
 }
 
 /** Problema de un alta, o null si es válida. */
-export function problemaDeAlta(nombre, categoria, existentes = []) {
+export function problemaDeAlta(nombre, categoria, existentes = [], predeterminado = null) {
   const limpio = limpiarNombre(nombre);
   if (limpio.length < 2) return "Escribe el nombre (al menos 2 letras).";
   if (limpio.length > 60) return "El nombre es demasiado largo (máximo 60 caracteres).";
   const id = idDeNombre(limpio);
   if (!id) return "El nombre necesita al menos una letra o número.";
+  if (predeterminado && idDeNombre(predeterminado) === id) return `«${limpiarNombre(predeterminado)}» ya es el beneficiario predeterminado: no hace falta agregarlo.`;
   if (!CATEGORIAS.includes(categoria)) return "Elige la categoría: Empleado, Familia o Socio.";
   if (existentes.some((e) => idDeNombre(e) === id)) return `Ya existe una persona llamada «${limpio}» (puede estar oculta: revísalo en Admin).`;
   return null;
@@ -80,9 +84,9 @@ export async function crearBeneficiario(db, ruta, { nombre, categoria }, operado
 
 /**
  * Abre el formulario de alta y resuelve con la persona creada, o null si se
- * cancela. opciones: { db, ruta, operador, existentes }
+ * cancela. opciones: { db, ruta, operador, existentes, predeterminado }
  */
-export function pedirBeneficiarioNuevo({ db, ruta, operador, existentes = [] }) {
+export function pedirBeneficiarioNuevo({ db, ruta, operador, existentes = [], predeterminado = null }) {
   const modal = $("#ben-modal");
   const form = $("#ben-form");
   const nombre = $("#ben-nombre");
@@ -107,7 +111,7 @@ export function pedirBeneficiarioNuevo({ db, ruta, operador, existentes = [] }) 
       e.preventDefault();
       const marcada = form.querySelector('input[name="ben-categoria"]:checked');
       const categoria = marcada ? marcada.value : "";
-      const problema = problemaDeAlta(nombre.value, categoria, existentes);
+      const problema = problemaDeAlta(nombre.value, categoria, existentes, predeterminado);
       if (problema) {
         error.textContent = problema;
         error.hidden = false;
@@ -136,7 +140,8 @@ let adminActual = null;
 
 /**
  * Tarjeta de Admin con el catálogo: alta, ocultar y volver a mostrar.
- * opciones: { db, ruta, getOperador, lista, alCambiar, showToast }
+ * opciones: { db, ruta, getOperador, lista, alCambiar, showToast, predeterminado }
+ * `lista` no incluye al predeterminado: él va primero, fijo y sin «Ocultar».
  */
 export function renderCatalogoAdmin(opciones) {
   adminActual = opciones;
@@ -149,6 +154,7 @@ export function renderCatalogoAdmin(opciones) {
       const o = adminActual;
       const nueva = await pedirBeneficiarioNuevo({
         db: o.db, ruta: o.ruta, operador: o.getOperador(), existentes: o.lista.map((b) => b.nombre),
+        predeterminado: o.predeterminado ? o.predeterminado.nombre : null,
       });
       if (nueva) {
         o.showToast(`✅ ${nueva.nombre} agregado (${nueva.categoria})`);
@@ -179,7 +185,13 @@ export function renderCatalogoAdmin(opciones) {
       }
     });
   }
-  ul.innerHTML = opciones.lista
+  const pred = opciones.predeterminado;
+  ul.innerHTML = (pred
+    ? `<li class="ben-item ben-item--predeterminado">` +
+      `<span class="ben-nombre">${escapeHtml(pred.nombre)}</span>` +
+      '<span class="ben-estado ben-estado--predeterminado">Predeterminado</span>' +
+      "</li>"
+    : "") + opciones.lista
     .map((b) => {
       const oculto = b.activo === false;
       return `<li class="ben-item${oculto ? " ben-item--oculto" : ""}">` +
@@ -190,5 +202,5 @@ export function renderCatalogoAdmin(opciones) {
         "</li>";
     })
     .join("");
-  $("#ben-vacio").hidden = opciones.lista.length > 0;
+  $("#ben-vacio").hidden = Boolean(pred) || opciones.lista.length > 0;
 }

@@ -180,5 +180,21 @@ console.log("\n6. Catálogo de Personal: ID del documento = patrón de las regla
     cats.every((c) => config.includes(`"${c}"`)));
 }
 
+console.log("\n7. Titular de Personal: el mismo en el cliente y en las reglas");
+{
+  const { ESPACIOS } = esp;
+  const pred = ESPACIOS.personal.predeterminado;
+  const fn = REGLAS.match(/function isValidCategoria\(espacio\) \{[\s\S]*?\n    \}/);
+  ok("las reglas tienen isValidCategoria(espacio)", Boolean(fn));
+  const nombreReglas = fn && (fn[0].match(/data\.nombre == '([^']+)'/) || [])[1];
+  ok("«Titular» sólo para el nombre del predeterminado de js/espacio.js", pred.categoria === "Titular" && nombreReglas === pred.nombre,
+    `${nombreReglas} ≠ ${pred.nombre}`);
+  ok("«Titular» sólo en Personal (espacio == 'personal')", Boolean(fn) && /espacio == 'personal' &&\s*request\.resource\.data\.categoria == 'Titular'/.test(fn[0]));
+  ok("Spectro sin predeterminado", ESPACIOS.spectro.predeterminado === null);
+  ok("CATEGORIAS de config.js no incluye «Titular» (no se ofrece al dar de alta)", !/CATEGORIAS = \[[^\]]*Titular/.test(leer("js/config.js")));
+  ok("el alta de personas sólo ofrece Empleado, Familia y Socio",
+    JSON.stringify([...leer("index.html").matchAll(/name="ben-categoria" value="([^"]+)"/g)].map((m) => m[1])) === '["Empleado","Familia","Socio"]');
+}
+
 console.log(fallos ? `\n❌ ${fallos} comprobación(es) fallaron.` : "\n✅ Espacios: rutas, reglas, tema y selección coherentes.");
 process.exit(fallos ? 1 : 0);

@@ -587,7 +587,8 @@ function clienteParaRecarga() {
     let commitsEnCurso = 0, saving = false, revisando = false;
     const personaSelect = { value: '' }, carrito = new Map(), notasInput = { value: '' };
     const confirmModal = { hidden: true }, qrModal = { hidden: true }, adminPinModal = { hidden: true };
-    const benModal = { hidden: true }, impModal = { hidden: true };
+    const benModal = { hidden: true }, impModal = { hidden: true }, benSheet = { hidden: true };
+    const esPredeterminado = () => false; // Spectro: sin beneficiario predeterminado
     const invProgress = { hidden: true };
     const accesoOcupado = () => false;
     ${commitSrc}

@@ -29,6 +29,8 @@ export const ESPACIOS = Object.freeze({
     }),
     // Personas: el directorio fijo de config.js (PERSONAS).
     catalogo: "fijo",
+    // Sin beneficiario predeterminado: Registro pide elegir a la persona.
+    predeterminado: null,
     // Código de texto del vale cuando lleva folio (vales.qrCode).
     prefijoCodigo: "COMBUSA-",
     compartir: "Tu vale de gasolina Spectro Networks",
@@ -50,6 +52,14 @@ export const ESPACIOS = Object.freeze({
     }),
     // Personas: espacios/personal/beneficiarios (se agregan desde el celular).
     catalogo: "beneficiarios",
+    // Beneficiario predeterminado: el titular del inventario. Registro lo
+    // trae elegido y vuelve a él tras cada entrega. NO es un documento del
+    // catálogo: no se escribe nada para usarlo, no se puede ocultar y no
+    // depende de la cuenta que registra («Registrado por» es aparte). Su
+    // categoría, «Titular», sólo existe en Personal y las reglas la reservan
+    // a este mismo nombre (firestore.rules → isValidCategoria; lo vigila
+    // tests/verify-espacios.mjs). El catálogo no la ofrece a nadie más.
+    predeterminado: Object.freeze({ nombre: "Juan Claudio Belloc", categoria: "Titular" }),
     // El PDF de Personal aún no se conoce: no se presume el proveedor.
     prefijoCodigo: "FOLIO-",
     compartir: "Tu vale de gasolina",

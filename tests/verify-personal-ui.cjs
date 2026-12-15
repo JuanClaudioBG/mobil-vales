@@ -45,6 +45,10 @@ const qrcodeFalso=`window.__qrImgs=window.__qrImgs||{};window.QRCode=function(di
  c.width=i?i.naturalWidth:(o.width||64);c.height=i?i.naturalHeight:(o.height||64);const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);if(i)x.drawImage(i,0,0);div.appendChild(c);};
  window.QRCode.CorrectLevel={L:1,M:0,Q:3,H:2};`;
 async function visible(page,sel,timeout=20000){return page.waitForSelector(`${sel}:not([hidden])`,{timeout});}
+// Personal: el beneficiario se elige con «Cambiar ›» y la hoja inferior.
+async function elegir(page,nombre){await page.click('#beneficiario-cambiar');await visible(page,'#ben-sheet');await page.click(`#ben-sheet-lista [data-nombre="${nombre}"]`);await page.waitForSelector('#ben-sheet',{state:'hidden'});}
+async function abrirAlta(page){await page.click('#beneficiario-cambiar');await visible(page,'#ben-sheet');await page.click('#ben-sheet-agregar');await visible(page,'#ben-modal');}
+const TITULAR=require('node:fs').readFileSync(require('node:path').join(__dirname,'..','js/espacio.js'),'utf8').match(/predeterminado: Object\.freeze\(\{ nombre: "([^"]+)"/)[1];
 async function pin(page,valor='0000'){await visible(page,'#admin-pin-modal');await page.fill('#admin-pin-input',valor);await page.click('#admin-pin-ok');}
 
 (async()=>{
@@ -112,11 +116,13 @@ async function pin(page,valor='0000'){await visible(page,'#admin-pin-modal');awa
   await page.waitForFunction(()=>document.querySelector('#stock-200')?.textContent==='Agotado');
   assert.equal(await page.locator('#btn-registrar').isDisabled(),true);
   assert.equal(await page.locator('#aviso-inventario-vacio').isVisible(),true);
-  assert.deepEqual(await page.locator('#persona option').allInnerTexts(),['Selecciona una persona…','＋ Agregar persona…'],'catálogo vacío: sólo «Agregar»');
+  assert.deepEqual(await page.locator('#persona option').allInnerTexts(),['Selecciona una persona…',TITULAR,'＋ Agregar persona…'],'catálogo vacío: el titular y «Agregar»');
+  assert.equal(await page.locator('#persona').isHidden(),true,'Personal no enseña el <select>');
+  assert.equal(await page.locator('#beneficiario-nombre').innerText(),TITULAR,'el titular, elegido sin tocar nada');
   hechos.vacio=true;
 
   // --- 2. Agregar una persona desde el registro (D1, D2) ----------------------
-  await page.selectOption('#persona','__agregar__');await visible(page,'#ben-modal');
+  await abrirAlta(page);
   await page.fill('#ben-nombre','Ana Pérez');await page.click('#ben-guardar');
   assert.match(await page.locator('#ben-error').innerText(),/categoría/i,'la categoría es obligatoria');
   await page.check('input[name="ben-categoria"][value="Socio"]');
@@ -126,7 +132,7 @@ async function pin(page,valor='0000'){await visible(page,'#admin-pin-modal');awa
   {const d=await get('espacios/personal/beneficiarios/ana-perez');
    assert.equal(field(d,'nombre'),'Ana Pérez');assert.equal(field(d,'categoria'),'Socio');assert.equal(field(d,'activo'),true);assert.equal(field(d,'creadoPorUid'),uid1);}
   // Mismo nombre con otra grafía: la misma persona, no se duplica.
-  await page.selectOption('#persona','__agregar__');await visible(page,'#ben-modal');
+  await abrirAlta(page);
   await page.fill('#ben-nombre','ana perez');await page.check('input[name="ben-categoria"][value="Familia"]');await page.click('#ben-guardar');
   await visible(page,'#ben-error');await page.click('#ben-cancelar');
   assert.equal((await list('espacios/personal/beneficiarios')).length,1);
@@ -229,7 +235,7 @@ async function pin(page,valor='0000'){await visible(page,'#admin-pin-modal');awa
   // --- 6. Registrar un vale de Personal ---------------------------------------
   await page.click('[data-view="registro"]');
   await page.waitForFunction(()=>document.querySelector('#stock-200')?.textContent==='7 disponibles');
-  await page.selectOption('#persona','Ana Pérez');await page.click('[data-monto="200"]');
+  await elegir(page,'Ana Pérez');await page.click('[data-monto="200"]');
   for(const w of [360,390,430]){await page.setViewportSize({width:w,height:900});await page.screenshot({path:path.join(out,`registro-${w}.png`),fullPage:true});}
   await page.setViewportSize({width:390,height:900});
   await page.click('#btn-registrar');await visible(page,'#confirm-modal');
@@ -242,6 +248,7 @@ async function pin(page,valor='0000'){await visible(page,'#admin-pin-modal');awa
   assert.equal(field(await get(`espacios/personal/inventario/${folioP}`),'status'),'asignado');
   assert.ok(Number(folioP)>=500001&&Number(folioP)<=500013,'un folio de Personal');
   await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#persona').inputValue(),TITULAR,'tras la entrega vuelve al titular');
   hechos.registro=true;
 
   // --- 7. Bloquear y desbloquear: se queda en Personal (D9) -------------------
@@ -250,7 +257,7 @@ async function pin(page,valor='0000'){await visible(page,'#admin-pin-modal');awa
   assert.match(page.url(),/espacio=personal/);assert.equal(await page.locator('#btn-espacio').innerText(),'Personal\n⇄');
 
   // --- 8. Cambiar a Spectro desde el encabezado (sin volver a pedir el PIN) ----
-  await page.selectOption('#persona','Ana Pérez');
+  await elegir(page,'Ana Pérez');
   await page.click('#btn-espacio');await visible(page,'#selector-espacio');
   await page.waitForFunction(()=>[...document.querySelectorAll('.espacio-opcion [data-vales]')].every(n=>n.textContent!=='Consultando…'));
   assert.equal(await page.locator('.espacio-opcion[data-espacio="personal"] [data-vales]').innerText(),'12 vales disponibles');
@@ -262,7 +269,7 @@ async function pin(page,valor='0000'){await visible(page,'#admin-pin-modal');awa
   await page.click('.espacio-opcion[data-espacio="spectro"]');
   await visible(page,'#selector-error');assert.match(await page.locator('#selector-error').innerText(),/Termina o cancela/);
   await page.click('#selector-cancelar');await page.waitForSelector('#selector-espacio',{state:'hidden'});
-  await page.selectOption('#persona','');
+  await elegir(page,TITULAR); // el titular solo no es «algo a medio capturar»
   await page.click('#btn-espacio');await visible(page,'#selector-espacio');
   await Promise.all([page.waitForURL(/espacio=spectro/),page.click('.espacio-opcion[data-espacio="spectro"]')]);
   await page.waitForSelector('#app-screen:not([hidden])');
@@ -273,6 +280,9 @@ async function pin(page,valor='0000'){await visible(page,'#admin-pin-modal');awa
   // Spectro sólo ve lo suyo.
   await page.waitForFunction(()=>document.querySelector('#stock-200')?.textContent==='1 disponible');
   assert.deepEqual(await page.locator('#persona option').allInnerTexts(),['Selecciona una persona…','Persona de Spectro Ficticia']);
+  assert.equal(await page.locator('#persona').isVisible(),true,'Spectro conserva su selector');
+  assert.equal(await page.locator('#beneficiario').isHidden(),true,'Spectro no tiene beneficiario predeterminado');
+  assert.equal(await page.locator('#persona').inputValue(),'','Spectro empieza sin persona elegida');
   await page.waitForSelector('#vales-body tr');
   const filas=await page.locator('#vales-body tr').allInnerTexts();
   assert.equal(filas.length,1);assert.ok(!filas.join(' ').includes('Ana Pérez'),'el vale de Personal no aparece en Spectro');

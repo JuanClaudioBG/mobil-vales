@@ -8,7 +8,7 @@ Una app, un Firebase, dos inventarios independientes. Ambos operadores tienen ac
 |---|---|---|
 | Vales | `vales/` (los de siempre) | `espacios/personal/vales/` |
 | Inventario | `inventario/` (los de siempre) | `espacios/personal/inventario/` |
-| Personas | directorio fijo (`js/config.js`) | `espacios/personal/beneficiarios/` (alta desde el celular; Empleado, Familia o Socio, fija; se oculta, no se borra) |
+| Personas | directorio fijo (`js/config.js`) | Beneficiario predeterminado: el titular (`ESPACIOS.personal.predeterminado` en `js/espacio.js`; sin documento). Además, `espacios/personal/beneficiarios/` (alta desde el celular; Empleado, Familia o Socio, fija; se oculta, no se borra) |
 | Excel | `vales-spectro-AAAA-MM-DD.xlsx`, rojo | `vales-personal-AAAA-MM-DD.xlsx`, azul marino |
 
 Registro global, común a los dos:
@@ -22,6 +22,9 @@ Las rutas sólo se escriben en `js/espacio.js` (lo vigila `tests/verify-espacios
 ## Uso
 
 - **Espacio activo**: el parámetro `?espacio=`. Al abrir la app desde el icono, el selector (saldo y vales disponibles de cada uno) aparece después del PIN. El chip del encabezado cambia de espacio sin pedir el PIN otra vez. Bloquear con 🔒 conserva el espacio (D9).
+- **Registro en Personal**: el titular ya está elegido («Beneficiario … Cambiar ›»). «Cambiar» abre una hoja inferior con el titular («Predeterminado»), las demás personas visibles, «＋ Agregar persona» y «Cancelar». Tras cada entrega y con «Limpiar» vuelve al titular. Si el guardado falla se conservan el beneficiario y los montos. Mientras hay una consulta, confirmación o escritura en curso, no se puede cambiar. Ocultar personas sigue en Admin, donde el titular aparece fijo y sin «Ocultar».
+  - **Titular sin documento.** Abrir la app no escribe nada, los dos operadores comparten el mismo titular y no puede duplicarse: su nombre se rechaza al dar de alta, y un documento con su ID no se lista aparte. «Registrado por» sigue siendo la cuenta que registra.
+  - **Categoría `Titular`.** Cada vale del titular la lleva. Las reglas (`isValidCategoria`) sólo la admiten en Personal y sólo con su nombre exacto. Spectro y el catálogo de beneficiarios siguen con Empleado, Familia y Socio. Historial y Dashboard la tienen como filtro y Personal suma una tarjeta «Titular»; en el Excel tiene su propio color. `verify-espacios` comprueba que el nombre de las reglas es el de `js/espacio.js`.
 - **Importar PDF**: análisis → vista previa con el inventario de destino destacado → PIN (D7) → lotes de 10 (D8). Lo que no entra se lista con su motivo: ya está, QR de otro espacio u otro folio, repetido en el PDF o formato incompatible. Si se interrumpe, se vuelve a importar el mismo PDF: lo guardado se reconoce.
 - **Revisión**: «Aprobar» (folio repetido, con PIN) o «Leer QR y aprobar» (QR ilegible: primero la imagen guardada y, si no sirve, una foto del QR impreso; la imagen se regenera y se comprueba) (D6).
 - El PDF real de Personal aún no existe. El importador usa el formato de Combusa y no presume proveedor ni numeración global: lo incompatible se bloquea y se explica.
@@ -55,8 +58,9 @@ Sólo crea `codigos/` y `folios/` y nunca modifica documentos históricos. Los f
 
 - **Falla la app F2**: `git revert` de los commits de F2 en `main` y push sin forzar. La app de F1 funciona con las reglas F2 (su prueba de UI completa pasa contra ellas).
 - **Fallan las reglas F2**: primero la app (punto anterior) y después las reglas R2: `tests/fixtures/reglas-r2-f1.rules`, copia exacta del ruleset `ab533e83` (SHA-256 `743b0b67…`). Con R2, Spectro registra y anula y Personal y el registro quedan intactos, aunque inaccesibles. Los folios de Spectro importados con F2 esperan a que F2 vuelva. Al publicar F2 de nuevo, todo sigue (`verify-reglas-espacios` §10).
+- **Titular (15 dic)**: si falla la app, `git revert` del commit sin forzar, y las reglas pueden quedarse (sólo añaden «Titular»). Para volver también a las reglas `240c94b0…`, antes hay que revertir la app. Con esas reglas, un vale ya guardado como «Titular» no se puede anular, porque su categoría deja de ser válida.
 - **Emergencia de seguridad**: la pausa, sólo con autorización. Nunca las reglas públicas.
 
 ## Pruebas de F2
 
-`verify-espacios`, `verify-importacion`, `verify-reglas-espacios` (emulador), `verify-registro-global` y `verify-registro-reanudacion` (emulador; `JSQR_JS`, `PNGJS_MODULE`, `QRCODE_MODULE`; la segunda, con un proxy que interpreta `readTime`, cubre el incidente del 15 dic y la reanudación tras un lote cortado), `verify-personal-ui` (SDK real y emuladores; `JSQR_JS`), además de `verify-respaldo` ampliada.
+`verify-espacios`, `verify-importacion`, `verify-reglas-espacios` (emulador), `verify-registro-global` y `verify-registro-reanudacion` (emulador; `JSQR_JS`, `PNGJS_MODULE`, `QRCODE_MODULE`; la segunda, con un proxy que interpreta `readTime`, cubre el incidente del 15 dic y la reanudación tras un lote cortado), `verify-personal-ui` y `verify-beneficiario-ui` (SDK real y emuladores; `JSQR_JS`; la segunda usa dos operadores y comprueba titular, tercero, alta simultánea, error, Historial, Excel, Spectro y 360/390/430 px), además de `verify-respaldo` ampliada.
