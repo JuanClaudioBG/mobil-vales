@@ -1136,9 +1136,11 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // Estado del registro inicial de los códigos anteriores a F2. Sólo lo
-    // escribe la herramienta de registro (con credenciales de administración).
-    match /control/registroGlobal {
+    // Estado del registro inicial de los códigos anteriores a F2
+    // (control/registroGlobal). Sólo lo escribe la herramienta de registro,
+    // con credenciales de administración; ningún cliente escribe aquí.
+    // {id} y no el nombre fijo: así el respaldo puede listar la colección.
+    match /control/{id} {
       allow read: if esOperador();
       allow write: if false;
     }

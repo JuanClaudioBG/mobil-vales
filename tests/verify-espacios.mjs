@@ -67,10 +67,11 @@ console.log("\n2. Rutas del cliente ↔ bloques de las reglas");
   const match = (r) => new RegExp(`match /${r.replace(/\//g, "\\/")}/\\{\\w+\\} \\{`).test(REGLAS);
   const faltan = [...rutasSpectro, ...rutasPersonal, REGISTRO.codigos.join("/"), REGISTRO.folios.join("/")].filter((r) => !match(r));
   ok("cada colección del cliente tiene su match en firestore.rules", faltan.length === 0, faltan.join(", "));
-  ok("control/registroGlobal tiene su match", REGLAS.includes(`match /${REGISTRO.control.join("/")} {`));
+  ok("control/ tiene su match (sólo lectura para operadores, nadie escribe)",
+    REGISTRO.control[0] === "control" && /match \/control\/\{id\} \{\s*allow read: if esOperador\(\);\s*allow write: if false;/.test(REGLAS));
 
   const bloques = [...REGLAS.matchAll(/match \/([\w/]+)\/\{\w+\} \{/g)].map((m) => m[1]);
-  const conocidas = new Set([...rutasSpectro, ...rutasPersonal, "codigos", "folios"]);
+  const conocidas = new Set([...rutasSpectro, ...rutasPersonal, "codigos", "folios", "control"]);
   const extra = bloques.filter((b) => b !== "databases" && !conocidas.has(b));
   ok("las reglas no abren colecciones que el cliente no conoce", extra.length === 0, extra.join(", "));
   ok("todo lo demás queda denegado ({document=**} → false)", /match \/\{document=\*\*\} \{\s*allow read, write: if false;/.test(REGLAS));

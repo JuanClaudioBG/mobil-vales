@@ -9,8 +9,11 @@
 //
 //  1. Integridad: SHA-256 de cada archivo (manifest y SHA256SUMS), recuentos y
 //     que cada línea sea un documento bien formado. Cualquier fallo → exit 1.
-//  2. Coherencia de los datos: vales activos con folio ↔ inventario asignado a
-//     ese vale, folios repetidos, inventario sin QR. Son AVISOS (puede haber
+//  2. Coherencia de los datos, en Spectro y en Personal: vales activos con
+//     folio ↔ inventario asignado a ese vale, folios repetidos, inventario sin
+//     QR; y el registro global (F2): cada huella = SHA-256 de su qrContenido,
+//     cada folio con huella tiene su código registrado y cada registro apunta
+//     a un folio que existe con esa huella. Son AVISOS (puede haber
 //     históricos); con --estricto también hacen fallar. En la terminal sólo
 //     salen RECUENTOS por tipo: un folio puede servir para canjear un vale, así
 //     que el detalle (folios e IDs) se escribe en avisos-coherencia.txt dentro
@@ -99,7 +102,7 @@ for (const [col, info] of Object.entries(manifest.colecciones)) {
     docs.set(d.id, d);
   });
   datos[col] = docs;
-  console.log(`  ✓ ${col.padEnd(12)} ${String(docs.size).padStart(6)} documentos, SHA-256 correcto`);
+  console.log(`  ✓ ${col.padEnd(32)} ${String(docs.size).padStart(6)} documentos, SHA-256 correcto`);
 }
 if (errores) fallar(`Integridad: ${errores} problema(s). Este respaldo NO es fiable.`);
 console.log(`Integridad OK · origen ${manifest.origen} · readTime ${manifest.readTime || "(sin readTime)"}`);
@@ -118,32 +121,94 @@ const valor = (f) => {
 const campo = (d, k) => valor(d.fields[k]);
 const avisos = []; // { tipo, detalle }: el tipo va a la terminal; el detalle, al archivo
 const aviso = (tipo, detalle) => avisos.push({ tipo, detalle });
-const vales = datos.vales || new Map();
-const inventario = datos.inventario || new Map();
-const foliosActivos = new Map();
-for (const [id, v] of vales) {
-  if (campo(v, "anulado") === true) continue;
-  const folio = campo(v, "folio");
-  if (typeof folio !== "string") continue;
-  if (foliosActivos.has(folio)) aviso("folio en dos vales activos", `folio ${folio}: vales ${foliosActivos.get(folio)} y ${id}`);
-  else foliosActivos.set(folio, id);
-  if (campo(v, "esquema") !== 2) continue;
-  const inv = inventario.get(folio);
-  if (!inv) aviso("vale cuyo folio no está en el inventario", `vale ${id}, folio ${folio}`);
-  else if (campo(inv, "status") !== "asignado" || campo(inv, "asignadoValeId") !== id) {
-    aviso("vale cuyo folio no figura asignado a él", `vale ${id}, folio ${folio}`);
-  }
-}
-for (const [folio, inv] of inventario) {
-  const qr = campo(inv, "qrImageBase64");
-  if (typeof qr !== "string" || !qr) aviso("folio de inventario sin imagen de QR", `folio ${folio}`);
-  const dueno = campo(inv, "asignadoValeId");
-  if (campo(inv, "status") === "asignado" && typeof dueno === "string") {
-    const v = vales.get(dueno);
-    if (!v || campo(v, "anulado") === true || campo(v, "folio") !== folio) {
-      aviso("folio asignado a un vale que no está activo con ese folio", `folio ${folio}, vale ${dueno}`);
+// Por espacio: Spectro conserva los textos de siempre; Personal los antecede.
+const ESPACIOS_RESPALDO = [
+  { id: "spectro", prefijo: "", vales: "vales", inventario: "inventario" },
+  { id: "personal", prefijo: "Personal: ", vales: "espacios/personal/vales", inventario: "espacios/personal/inventario" },
+];
+for (const esp of ESPACIOS_RESPALDO) {
+  const vales = datos[esp.vales] || new Map();
+  const inventario = datos[esp.inventario] || new Map();
+  const tipo = (t) => esp.prefijo + t;
+  const foliosActivos = new Map();
+  for (const [id, v] of vales) {
+    if (campo(v, "anulado") === true) continue;
+    const folio = campo(v, "folio");
+    if (typeof folio !== "string") continue;
+    if (foliosActivos.has(folio)) aviso(tipo("folio en dos vales activos"), `folio ${folio}: vales ${foliosActivos.get(folio)} y ${id}`);
+    else foliosActivos.set(folio, id);
+    if (campo(v, "esquema") !== 2) continue;
+    const inv = inventario.get(folio);
+    if (!inv) aviso(tipo("vale cuyo folio no está en el inventario"), `vale ${id}, folio ${folio}`);
+    else if (campo(inv, "status") !== "asignado" || campo(inv, "asignadoValeId") !== id) {
+      aviso(tipo("vale cuyo folio no figura asignado a él"), `vale ${id}, folio ${folio}`);
     }
   }
+  for (const [folio, inv] of inventario) {
+    const qr = campo(inv, "qrImageBase64");
+    if (typeof qr !== "string" || !qr) aviso(tipo("folio de inventario sin imagen de QR"), `folio ${folio}`);
+    const dueno = campo(inv, "asignadoValeId");
+    if (campo(inv, "status") === "asignado" && typeof dueno === "string") {
+      const v = vales.get(dueno);
+      if (!v || campo(v, "anulado") === true || campo(v, "folio") !== folio) {
+        aviso(tipo("folio asignado a un vale que no está activo con ese folio"), `folio ${folio}, vale ${dueno}`);
+      }
+    }
+  }
+}
+
+// Registro global (F2). Las huellas se recalculan aquí: SHA-256 del texto del
+// QR en UTF-8, igual que la app y las reglas.
+const codigos = datos.codigos || new Map();
+const foliosGlobales = datos.folios || new Map();
+const inventarioDe = Object.fromEntries(ESPACIOS_RESPALDO.map((e) => [e.id, datos[e.inventario] || new Map()]));
+const sinHuella = Object.fromEntries(ESPACIOS_RESPALDO.map((e) => [e.id, 0]));
+let delRegistroInicial = 0;
+for (const esp of ESPACIOS_RESPALDO) {
+  for (const [folio, inv] of inventarioDe[esp.id]) {
+    const h = campo(inv, "huella");
+    const qr = campo(inv, "qrContenido");
+    if (h === undefined && qr === undefined) {
+      sinHuella[esp.id]++;
+      continue;
+    }
+    if (typeof h !== "string" || typeof qr !== "string" || sha256(Buffer.from(qr, "utf8")) !== h) {
+      aviso("huella que no corresponde al contenido del QR", `${esp.id} folio ${folio}`);
+      continue;
+    }
+    const c = codigos.get(h);
+    if (!c || campo(c, "espacio") !== esp.id || campo(c, "folio") !== folio) {
+      aviso("folio con huella sin su registro global", `${esp.id} folio ${folio}`);
+    }
+  }
+}
+for (const [h, c] of codigos) {
+  const esp = campo(c, "espacio");
+  const folio = campo(c, "folio");
+  const inv = inventarioDe[esp] && inventarioDe[esp].get(folio);
+  if (!/^[0-9a-f]{64}$/.test(h)) aviso("registro de código con un ID que no es SHA-256", `código ${h}`);
+  else if (!inv) aviso("código registrado cuyo folio no existe", `${esp} folio ${folio}`);
+  else if (campo(inv, "huella") === undefined) delRegistroInicial++; // anterior a F2: el registro no toca el folio
+  else if (campo(inv, "huella") !== h) aviso("código registrado con otra huella que su folio", `${esp} folio ${folio}`);
+}
+for (const [canon, f] of foliosGlobales) {
+  const esp = campo(f, "espacio");
+  const folio = campo(f, "folio");
+  const h = campo(f, "huella");
+  const c = codigos.get(h);
+  if (typeof folio !== "string" || folio.replace(/^0+(?=[0-9])/, "") !== canon) aviso("registro de folio con otro número", `folio ${canon}`);
+  else if (!(inventarioDe[esp] && inventarioDe[esp].has(folio))) aviso("registro de folio cuyo vale no existe", `${esp} folio ${folio}`);
+  else if (!c || campo(c, "espacio") !== esp || campo(c, "folio") !== folio) aviso("registro de folio sin su código", `${esp} folio ${folio}`);
+}
+if (datos.codigos || datos.folios || datos.control) {
+  const control = datos.control && datos.control.get("registroGlobal");
+  const porEspacio = (e) => [...codigos.values()].filter((c) => campo(c, "espacio") === e).length;
+  console.log(
+    `Registro global: ${codigos.size} códigos (Spectro ${porEspacio("spectro")}, Personal ${porEspacio("personal")}; ` +
+      `${delRegistroInicial} del registro inicial), ${foliosGlobales.size} folios; ` +
+      `registro inicial completo: ${control ? campo(control, "completo") === true : false}; ` +
+      `folios sin huella propia: Spectro ${sinHuella.spectro}, Personal ${sinHuella.personal}`
+  );
 }
 if (avisos.length) {
   const porTipo = new Map();
@@ -159,7 +224,7 @@ if (avisos.length) {
   }
   if (ESTRICTO) fallar("Modo --estricto: hay avisos de coherencia.");
 } else {
-  console.log("Coherencia: sin avisos (vales activos ↔ inventario, folios únicos, QR presentes).");
+  console.log("Coherencia: sin avisos (vales activos ↔ inventario, folios únicos, QR presentes, registro global).");
 }
 
 // --- 3. Restauración de prueba en el emulador -----------------------------------------
@@ -222,7 +287,7 @@ if (EMULADOR) {
       console.error(`  ✖ ${col}: ${difieren} documento(s) difieren tras restaurar.`); // sin IDs: en inventario son folios
       distintos += difieren;
     }
-    console.log(`  ✓ ${col.padEnd(12)} restaurado y releído: ${leidos.size} documentos`);
+    console.log(`  ✓ ${col.padEnd(32)} restaurado y releído: ${leidos.size} documentos`);
   }
   if (distintos) fallar(`Restauración: ${distintos} diferencia(s).`);
   console.log(`Restauración OK en ${EMULADOR} (${PROYECTO}): cada documento es idéntico al respaldo.`);

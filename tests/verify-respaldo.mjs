@@ -17,11 +17,14 @@
 //    4. rechazos: destino sin cifrar, sin --produccion/--emulador, emulador
 //       remoto, proyecto que no es demo-, script con un verbo de escritura,
 //       archivo alterado, restauración fuera del emulador;
-//    5. avisos de coherencia (y --estricto los convierte en fallo).
+//    5. avisos de coherencia (y --estricto los convierte en fallo);
+//    6. F2: Personal (espacios/personal/*) y el registro global (codigos,
+//       folios, control) entran en el respaldo y se restauran; la auditoría
+//       recalcula las huellas y avisa si una no corresponde a su QR.
 // ============================================================================
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -99,6 +102,43 @@ function docs() {
   inv("900003", { status: s("revision_requerida"), decodeError: b(true), decodedPayload: NULL, vencimiento: NULL });
   // Volumen para forzar varias páginas (pageSize 300).
   for (let n = 0; n < 650; n++) inv(String(910000 + n), { monto: i([200, 300, 500, 1000][n % 4]) });
+
+  // F2: un folio de Spectro importado con su lectura, el registro inicial de
+  // uno anterior (sin tocar el folio) y Personal con un vale activo.
+  const firma = { creadoEn: t("2026-12-14T20:00:00Z"), creadoPor: s("Operador ficticio"), creadoPorUid: s("uidFicticio") };
+  const lectura = (folio, extra = "") => {
+    const qr = `FICTICIO|${folio}|PRUEBA${extra}`;
+    return { qrContenido: s(qr), huella: s(createHash("sha256").update(qr, "utf8").digest("hex")), folioCanonico: s(folio) };
+  };
+  const registro = (esp, folio, l) => {
+    out.push(["codigos", l.huella.stringValue, { espacio: s(esp), folio: s(folio), ...firma }]);
+    out.push(["folios", folio, { espacio: s(esp), folio: s(folio), huella: l.huella, ...firma }]);
+  };
+  const l4 = lectura("900004");
+  inv("900004", l4);
+  registro("spectro", "900004", l4);
+  const l1 = lectura("900001"); // registro inicial: el folio 900001 sigue sin huella
+  registro("spectro", "900001", l1);
+  const P = "espacios/personal/";
+  const l8 = lectura("800001");
+  out.push([P + "vales", "P-ACTIVO", {
+    nombre: s(NOMBRE_FICTICIO), categoria: s("Socio"), monto: i(200), registradoPor: s("Operador ficticio"),
+    fechaVale: t("2026-12-14T18:00:00Z"), createdAt: t("2026-12-14T18:00:01Z"), anulado: b(false), esquema: i(2), folio: s("800001"), batchId: s("lote-p"),
+  }]);
+  out.push([P + "inventario", "800001", {
+    folio: s("800001"), monto: i(200), status: s("asignado"), vencimiento: s("2027-03-31"), qrImageBase64: s(QR_FICTICIO),
+    asignadoA: s(NOMBRE_FICTICIO), asignadoEn: t("2026-12-14T18:00:01Z"), batchId: s("lote-p"), asignadoValeId: s("P-ACTIVO"),
+    importadoEn: t("2026-12-14T17:00:00Z"), importadoPor: s("Operador ficticio"), ...l8,
+  }]);
+  registro("personal", "800001", l8);
+  // Incoherente a propósito: la huella no es la de su contenido.
+  out.push([P + "inventario", "800002", {
+    folio: s("800002"), monto: i(500), status: s("disponible"), vencimiento: NULL, qrImageBase64: s(QR_FICTICIO),
+    asignadoA: NULL, asignadoEn: NULL, batchId: NULL, importadoEn: t("2026-12-14T17:00:00Z"), importadoPor: s("Operador ficticio"),
+    ...lectura("800002"), huella: lectura("800002", "-OTRO").huella,
+  }]);
+  out.push([P + "beneficiarios", "persona-ficticia-nandu", { nombre: s(NOMBRE_FICTICIO), categoria: s("Socio"), activo: b(true), ...firma }]);
+  out.push(["control", "registroGlobal", { completo: b(true) }]);
   return out;
 }
 async function sembrar(proyecto) {
@@ -111,9 +151,12 @@ async function sembrar(proyecto) {
   }
   return escrituras.length;
 }
+const COLECCIONES = ["vales", "inventario", "codigos", "folios", "control",
+  "espacios/personal/vales", "espacios/personal/inventario", "espacios/personal/beneficiarios"];
+const porColeccion = docs().reduce((m, [col]) => ({ ...m, [col]: (m[col] || 0) + 1 }), {});
 async function sellos(proyecto) {
   const out = {};
-  for (const col of ["vales", "inventario"]) {
+  for (const col of COLECCIONES) {
     let pageToken;
     do {
       const u = new URL(`${api(proyecto)}/${col}`);
@@ -151,8 +194,9 @@ await test(`respaldo de ${total} documentos ficticios en la imagen cifrada`, asy
   carpeta = r.out.match(/Destino: (.+)/)[1].trim();
   assert.ok(carpeta.startsWith(fs.realpathSync(montaje)));
   const manifest = JSON.parse(fs.readFileSync(path.join(carpeta, "manifest.json"), "utf8"));
-  assert.equal(manifest.colecciones.vales.documentos, 3);
-  assert.equal(manifest.colecciones.inventario.documentos, total - 3);
+  for (const col of COLECCIONES) assert.equal(manifest.colecciones[col].documentos, porColeccion[col], col);
+  assert.equal(manifest.colecciones["espacios/personal/inventario"].archivo, "espacios__personal__inventario.jsonl");
+  assert.equal(manifest.colecciones.inventario.documentos, 654);
   assert.equal(manifest.readTime, null, "el emulador no admite readTime y el manifest lo dice");
   assert.doesNotMatch(r.out, new RegExp(NOMBRE_FICTICIO), "la consola no muestra nombres");
   assert.doesNotMatch(r.out, /UVJGSUNUSUNJTw/, "ni QR");
@@ -177,7 +221,10 @@ await test("verificar + restaurar en otro proyecto demo-: idéntico campo por ca
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /Integridad OK/);
   assert.match(r.out, /Restauración OK/);
-  assert.match(r.out, /inventario\s+restaurado y releído: 653 documentos/);
+  assert.match(r.out, /\binventario\s+restaurado y releído: 654 documentos/);
+  assert.match(r.out, /espacios\/personal\/inventario\s+restaurado y releído: 2 documentos/);
+  assert.match(r.out, /codigos\s+restaurado y releído: 3 documentos/);
+  assert.match(r.out, /control\s+restaurado y releído: 1 documentos/);
   assert.doesNotMatch(r.out, new RegExp(NOMBRE_FICTICIO));
   assert.doesNotMatch(r.out, /\b9\d{5}\b/, "ningún folio en la salida de verificar");
 });
@@ -186,9 +233,14 @@ await test("avisos de coherencia: inventario asignado a un vale anulado", () => 
   const r = correr(VERIFICAR, ["--respaldo", carpeta]);
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /1 × folio asignado a un vale que no está activo con ese folio/);
+  assert.match(r.out, /1 × huella que no corresponde al contenido del QR/, "auditoría de huellas (F2)");
+  assert.doesNotMatch(r.out, /Personal: /, "Personal es coherente");
+  assert.match(r.out, /Registro global: 3 códigos \(Spectro 2, Personal 1; 1 del registro inicial\), 3 folios; registro inicial completo: true/);
+  assert.doesNotMatch(r.out, /[0-9a-f]{64}/, "ni huellas en la terminal");
   assert.doesNotMatch(r.out, /900002|V-ANULADO/, "ni folios ni IDs en la terminal");
   const detalle = fs.readFileSync(path.join(carpeta, "avisos-coherencia.txt"), "utf8");
   assert.match(detalle, /folio 900002, vale V-ANULADO/, "el detalle queda junto al respaldo (imagen cifrada)");
+  assert.match(detalle, /huella que no corresponde al contenido del QR: personal folio 800002/);
   assert.equal(fs.statSync(path.join(carpeta, "avisos-coherencia.txt")).mode & 0o077, 0, "sólo legible por el dueño");
   const e = correr(VERIFICAR, ["--respaldo", carpeta, "--estricto"]);
   assert.equal(e.code, 1, "--estricto convierte los avisos en fallo");

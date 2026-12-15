@@ -21,8 +21,14 @@
 //   · En producción todas las lecturas usan el MISMO `readTime` (una foto
 //     coherente de todas las colecciones). La API la conserva 1 h.
 //
+//  Colecciones (F2): las de Spectro (vales, inventario), las de Personal
+//  (espacios/personal/{vales,inventario,beneficiarios}) y el registro global
+//  (codigos, folios, control). En producción además se descubren las que
+//  existan y no estén en la lista (se incluyen con un aviso).
+//
 //  Salida: <destino>/respaldo-AAAAMMDD-HHMMSSZ/
-//    <coleccion>.jsonl   un documento por línea: {id, createTime, updateTime,
+//    <coleccion>.jsonl   (las anidadas con «__»: espacios__personal__vales.jsonl)
+//                        un documento por línea: {id, createTime, updateTime,
 //                        fields} con los valores TAL CUAL los da la API REST
 //                        (tipos exactos: timestampValue, integerValue, null…)
 //    manifest.json       readTime, recuentos, SHA-256 de cada archivo, reglas
@@ -38,7 +44,11 @@ import { fileURLToPath } from "node:url";
 const ESTE_ARCHIVO = fileURLToPath(import.meta.url);
 const REPO = path.resolve(path.dirname(ESTE_ARCHIVO), "../..");
 const PROYECTO_PRODUCCION = "mobil-vales";
-const COLECCIONES_CONOCIDAS = ["vales", "inventario"];
+const COLECCIONES_CONOCIDAS = [
+  "vales", "inventario", "codigos", "folios", "control",
+  "espacios/personal/vales", "espacios/personal/inventario", "espacios/personal/beneficiarios",
+];
+const archivoDe = (col) => `${col.replaceAll("/", "__")}.jsonl`;
 const TAM_PAGINA = 300;
 
 const fallar = (msg) => {
@@ -130,9 +140,11 @@ if (PRODUCCION) {
 }
 
 // --- 5. Sólo lecturas: lista cerrada de peticiones ----------------------------
+// Colección = número impar de segmentos (lista); documento padre = par.
+const SEG = "[A-Za-z0-9_-]+";
 const PERMITIDAS = [
-  { metodo: "GET", ruta: new RegExp(`^${escaparRe(DOCS)}/[A-Za-z0-9_-]+$`) },
-  { metodo: "POST", ruta: new RegExp(`^${escaparRe(DOCS)}:(runAggregationQuery|listCollectionIds)$`) },
+  { metodo: "GET", ruta: new RegExp(`^${escaparRe(DOCS)}/${SEG}(/${SEG}/${SEG})*$`) },
+  { metodo: "POST", ruta: new RegExp(`^${escaparRe(DOCS)}(/${SEG}/${SEG})*:(runAggregationQuery|listCollectionIds)$`) },
   { metodo: "GET", ruta: /^\/v1\/projects\/[a-z0-9-]+\/releases\/cloud\.firestore$/, host: "firebaserules.googleapis.com" },
 ];
 function escaparRe(s) {
@@ -161,28 +173,51 @@ async function leerApi(url, { metodo = "GET", cuerpo } = {}) {
 // Un instante ligeramente en el pasado: la API exige readTime <= ahora.
 const READ_TIME = PRODUCCION ? new Date(Date.now() - 5000).toISOString() : null;
 
-async function coleccionesRaiz() {
-  if (!PRODUCCION) return [...COLECCIONES_CONOCIDAS]; // el emulador no expone listCollectionIds por REST
-  const ids = new Set(COLECCIONES_CONOCIDAS);
+async function idsDeColecciones(padre) {
+  const ids = [];
   let pageToken;
   do {
-    const r = await leerApi(`${BASE}${DOCS}:listCollectionIds`, {
+    const r = await leerApi(`${BASE}${DOCS}${padre ? "/" + padre : ""}:listCollectionIds`, {
       metodo: "POST",
       cuerpo: { pageSize: 100, readTime: READ_TIME, ...(pageToken ? { pageToken } : {}) },
     });
-    for (const id of r.collectionIds || []) ids.add(id);
+    ids.push(...(r.collectionIds || []));
     pageToken = r.nextPageToken;
   } while (pageToken);
-  return [...ids];
+  return ids;
+}
+
+async function colecciones() {
+  if (!PRODUCCION) return [...COLECCIONES_CONOCIDAS]; // el emulador no expone listCollectionIds por REST
+  const todas = new Set(COLECCIONES_CONOCIDAS);
+  for (const id of await idsDeColecciones("")) {
+    if (id !== "espacios") {
+      todas.add(id);
+      continue;
+    }
+    // espacios/{id} no existe como documento (sólo tiene subcolecciones):
+    // showMissing los lista igualmente.
+    const u = new URL(`${BASE}${DOCS}/espacios`);
+    u.searchParams.set("showMissing", "true");
+    u.searchParams.set("pageSize", "50");
+    u.searchParams.set("readTime", READ_TIME);
+    for (const d of (await leerApi(u.href)).documents || []) {
+      const esp = d.name.split("/").pop();
+      for (const sub of await idsDeColecciones(`espacios/${esp}`)) todas.add(`espacios/${esp}/${sub}`);
+    }
+  }
+  return [...todas];
 }
 
 async function conteoServidor(coleccion) {
   if (!PRODUCCION) return null; // el emulador no expone runAggregationQuery por REST
-  const r = await leerApi(`${BASE}${DOCS}:runAggregationQuery`, {
+  const partes = coleccion.split("/");
+  const padre = partes.slice(0, -1).join("/");
+  const r = await leerApi(`${BASE}${DOCS}${padre ? "/" + padre : ""}:runAggregationQuery`, {
     metodo: "POST",
     cuerpo: {
       structuredAggregationQuery: {
-        structuredQuery: { from: [{ collectionId: coleccion }] },
+        structuredQuery: { from: [{ collectionId: partes.at(-1) }] },
         aggregations: [{ alias: "n", count: {} }],
       },
       readTime: READ_TIME,
@@ -269,8 +304,8 @@ const manifest = {
 const sumas = [];
 let error = null;
 try {
-  for (const col of await coleccionesRaiz()) {
-    const archivo = `${col}.jsonl`;
+  for (const col of await colecciones()) {
+    const archivo = archivoDe(col);
     const r = await exportar(col, path.join(carpeta, archivo));
     const conteo = await conteoServidor(col).catch((e) => {
       console.warn(`  aviso: COUNT de ${col} no disponible (${e.message}).`);
@@ -282,7 +317,7 @@ try {
     manifest.colecciones[col] = { archivo, documentos: r.documentos, conteoServidor: conteo, bytes: r.bytes, sha256: r.sha256 };
     sumas.push(`${r.sha256}  ${archivo}`);
     if (!COLECCIONES_CONOCIDAS.includes(col)) console.warn(`  aviso: colección inesperada «${col}» incluida en el respaldo.`);
-    console.log(`  ${col.padEnd(12)} ${String(r.documentos).padStart(6)} documentos  sha256 ${r.sha256.slice(0, 16)}…`);
+    console.log(`  ${col.padEnd(32)} ${String(r.documentos).padStart(6)} documentos  sha256 ${r.sha256.slice(0, 16)}…`);
   }
 } catch (e) {
   error = e;
