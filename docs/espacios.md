@@ -28,6 +28,8 @@ Las rutas sólo se escriben en `js/espacio.js` (lo vigila `tests/verify-espacios
 
 ## Registro inicial (folios de Spectro anteriores a F2)
 
+> **Aplicado el 15 dic 2026** con autorización expresa (detalle en `docs/HANDOFF.md`): 710 códigos y 710 números de folio, `control/registroGlobal.completo = true`. **Personal ya importa.** No hay que volver a ejecutarlo; los folios nuevos los registra la app.
+
 Requiere autorización: lee los QR reales y crea documentos administrativos. Antes hay que hacer un respaldo nuevo (`docs/respaldo.md`; ya incluye Personal y el registro).
 
 ```sh
@@ -38,7 +40,11 @@ CONFIRMO_REGISTRO=mobil-vales node herramientas/registro/registrar.mjs --producc
 
 Sólo crea `codigos/` y `folios/` y nunca modifica documentos históricos. Los folios en revisión se registran al aprobarlos en la app. Si hay excluidos o conflictos, `completo` queda en `false` hasta revisarlos (o `--abrir-personal`).
 
+`control/registroGlobal` se escribe sólo después de releer cada código y folio del plan en el estado **actual**. Hasta `4892009` se releía con el `readTime` del plan y la comprobación fallaba siempre en producción: fue el incidente del 15 dic, con fallo seguro y resuelto reanudando. Si una vuelta se corta o su comprobación falla, `control` no se escribe y Personal sigue cerrado. Para reanudar se simula de nuevo (lo registrado sale como «registrados ya por una vuelta anterior») y se aplica la huella nueva; nada se duplica ni se reescribe, porque cada creación exige que el documento no exista.
+
 ## Publicación (orden obligatorio)
+
+> **Hecha**: reglas y app el 14 dic 2026 (ruleset `240c94b0…`, app `2026-12-14-2`, `main` = `6185862`) y registro inicial el 15 dic.
 
 1. Suite completa en verde (incluye la app de F1 contra las reglas F2: registra y anula).
 2. **Reglas F2** primero. Con ellas, la app de F1 que siga abierta registra y anula igual; sólo su importación de PDF queda cerrada.
@@ -53,4 +59,4 @@ Sólo crea `codigos/` y `folios/` y nunca modifica documentos históricos. Los f
 
 ## Pruebas de F2
 
-`verify-espacios`, `verify-importacion`, `verify-reglas-espacios` (emulador), `verify-registro-global` (emulador; `JSQR_JS`, `PNGJS_MODULE`), `verify-personal-ui` (SDK real y emuladores; `JSQR_JS`), además de `verify-respaldo` ampliada.
+`verify-espacios`, `verify-importacion`, `verify-reglas-espacios` (emulador), `verify-registro-global` y `verify-registro-reanudacion` (emulador; `JSQR_JS`, `PNGJS_MODULE`, `QRCODE_MODULE`; la segunda, con un proxy que interpreta `readTime`, cubre el incidente del 15 dic y la reanudación tras un lote cortado), `verify-personal-ui` (SDK real y emuladores; `JSQR_JS`), además de `verify-respaldo` ampliada.

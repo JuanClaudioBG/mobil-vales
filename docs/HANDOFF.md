@@ -1,3 +1,79 @@
+# Estado definitivo de F2 (15 dic 2026) — prevalece sobre todo lo de abajo
+
+F2 está **terminada y en producción**. Lo de abajo es el registro histórico;
+donde lo contradiga, vale esta sección. Para retomar no hace falta repetir
+ninguna auditoría: los resultados están aquí.
+
+## Producción (proyecto `mobil-vales`, plan Spark)
+
+| Pieza | Estado |
+| --- | --- |
+| Reglas de Firestore | **F2**: ruleset `240c94b0-464c-4a4a-800f-3b911e576f6a` (= `firestore.rules`, SHA-256 `97a077be…`), publicadas el 14 dic 2026 a las 19:04 CST. Sin cuenta, todo da 403. |
+| App (GitHub Pages) | `version.json` = `2026-12-14-2`; `main` = `origin/main` = `6185862`. |
+| Autenticación (F1) | **Publicada y operativa** desde el 14 dic, 17:36 CST: correo y contraseña, dos cuentas (operador 1 y operador 2, UID en `operadores()`), anónimo apagado, protección contra enumeración y PIN local por dispositivo (`docs/acceso.md`). |
+| Spectro y Personal | **Publicados** (`docs/espacios.md`). Spectro en `vales/` e `inventario/`, igual que siempre. Personal en `espacios/personal/…`, todavía sin datos. |
+| Registro global | **Completado y verificado** el 15 dic: 710 códigos en `codigos/` y 710 números en `folios/`, uno por cada folio de Spectro anterior a F2. `control/registroGlobal.completo = true`. |
+| Importación de Personal | **Habilitada**: las reglas la abren con `control/registroGlobal.completo`. Aún no se ha importado ningún PDF real de Personal. |
+| Respaldo cifrado | **Actualizado**: `respaldo-20261215-171447Z` en `RespaldoVales.dmg` (AES-256), tomado justo antes del registro global. El del 13 dic se conserva intacto. Detalle en `docs/respaldo.md`. |
+
+Rama local `f2-espacios` = `main` + `4892009` (corrección de la herramienta de
+registro) + la documentación de este cierre. **Sin push.** Ninguno de los dos
+commits cambia la app publicada.
+
+## Registro global del 15 dic 2026 (11:14–11:17 CST)
+
+Con autorización expresa, en este orden:
+
+1. **Volumen**: imagen cifrada (cabecera `encrcdsa`, clave de 256 bits), montada con escritura y con 1 GB libre.
+2. **Respaldo nuevo** en una carpeta nueva, sin tocar el anterior: 783 vales, 710 folios, registro global y Personal vacíos. Los recuentos coinciden con el `COUNT` del servidor en el mismo `readTime` y la versión de reglas es la F2. Integridad OK, coherencia sin avisos y restauración idéntica en un emulador local.
+3. **Simulación**: 710 de 710 QR legibles y con su folio. 0 en revisión, 0 excluidos, 0 conflictos y 0 QR o números repetidos. La huella del plan (`3a90a099…`) es idéntica a la recalculada sin red desde el respaldo, y justo antes de aplicar producción seguía idéntica al respaldo (mismos `updateTime`).
+4. **Aplicación**: 4 lotes, 710/710. La comprobación final falló por un defecto de la herramienta (ver «Incidente»). Se reanudó por el camino documentado: el plan vacío (`e3b0c442…`) sólo escribió `control/registroGlobal`.
+5. **Auditoría independiente de solo lectura** después de terminar:
+   - Los 710 folios y los 783 vales tienen el mismo `updateTime` y contenido que en el respaldo: no se modificó ningún documento de inventario ni de vales.
+   - Cada folio anterior a F2 tiene su código (huella = SHA-256 del QR leído) y su número global, coherentes entre sí. 0 huérfanos y 0 duplicados.
+   - `control/registroGlobal`: completo, 710 códigos, 0 en revisión, 0 excluidos y 0 conflictos.
+   - Personal sigue vacío.
+   - No se tocaron las reglas, la pausa ni el plan de Firebase.
+
+## Incidente y resolución
+
+- **Qué pasó.** Al aplicar, los cuatro lotes se escribieron bien. Después, la comprobación final de `herramientas/registro/registrar.mjs` informó «710 entrada(s) no quedaron como se esperaba» y **no escribió** `control/registroGlobal`, así que Personal siguió cerrado (fallo seguro).
+- **Causa.** En producción, `listar()` usaba siempre el `readTime` fijado al arrancar (ahora − 5 s). La comprobación releía `codigos/` y `folios/` en la foto de *antes* de escribir. El emulador no admite `readTime`, así que las pruebas no podían verlo.
+- **Resolución en producción.** Una lectura nueva confirmó que los 710 registros estaban bien. Se volvió a simular (los 710 aparecieron como ya registrados y no quedaba nada por escribir) y se aplicó, lo que sólo escribió `control/registroGlobal`. No hubo duplicados ni sobrescrituras.
+- **Corrección (`4892009`, sólo local).** El plan sigue leyendo con un único `readTime` y la comprobación lee el estado actual. `tests/verify-registro-reanudacion.mjs` pone un proxy que interpreta `readTime` como Firestore y comprueba:
+  - un control negativo que reproduce el incidente;
+  - la lectura actual después de escribir;
+  - un lote cortado con resultado incierto y otro perdido, que se reanudan sin duplicar ni reescribir;
+  - que repetir es inocuo.
+
+  Falla con la herramienta anterior.
+- **Lección.** Cualquier lectura con «ahora − 5 s» justo después de escribir puede no ver lo escrito.
+
+## Pendientes conocidos
+
+1. **Push** de `f2-espacios` (corrección y documentación): requiere autorización y no afecta a la app.
+2. **Guardar el respaldo**: desmontar la imagen y copiar `RespaldoVales.dmg` (cifrado) a un segundo lugar, si no se ha hecho ya.
+3. **Próximo respaldo**: el del 15 dic es anterior al registro global. El siguiente ya incluirá `codigos/`, `folios/` y `control/`. En Spark no hay respaldos automáticos; se sugiere uno semanal.
+4. **Firestore**: la protección contra eliminación sigue desactivada (`docs/respaldo.md` §0) y no hay PITR.
+5. **Authentication**: falta apagar el alta de cuentas nuevas. No da acceso, porque sólo entran los dos UID de las reglas.
+6. **Primer PDF real de Personal**: aún no existe. El importador usa el formato de Combusa y bloquea y explica lo incompatible.
+7. **Privacidad**: el QR se ve en la miniatura del selector de apps de iOS (`docs/acceso.md` §9).
+8. **Idempotencia de entregas**: una operación identificable que sobreviva a recargas. El bloqueo `registroIncierto` tampoco sobrevive a recargar. Quedó acordado para después de F1.
+9. **`tests/verify-robustez.mjs`**: falla desde el 1 dic por usar el reloj real. Hay una corrección validada, sin aplicar.
+
+## Para retomar
+
+- **Vuelta atrás** (`docs/espacios.md`, «Recuperación»): primero la app (`git revert` sin forzar) y, si hiciera falta, las reglas R2 (`tests/fixtures/reglas-r2-f1.rules`). En una emergencia, la pausa. **Nunca las reglas públicas.**
+- **No volver a ejecutar el registro inicial en producción** salvo para reanudar una vuelta cortada, y siempre con autorización. Los folios nuevos los registra la app al importarlos o aprobarlos.
+- **Pruebas del registro** (emulador en 8089 con `-Duser.language=en -Duser.country=US`):
+
+  ```sh
+  FIRESTORE_EMULATOR_HOST=127.0.0.1:8089 JSQR_JS=… PNGJS_MODULE=… QRCODE_MODULE=… \
+    node tests/verify-registro-global.mjs && node tests/verify-registro-reanudacion.mjs
+  ```
+
+  `JSQR_JS` es jsQR 1.4.0 (se comprueba su SHA-256). `pngjs` y `qrcode` son paquetes locales que no van al repo.
+
 # Traspaso: F2 — espacios Spectro y Personal (14 dic 2026)
 
 - Detalle, publicación y recuperación: `docs/espacios.md`.

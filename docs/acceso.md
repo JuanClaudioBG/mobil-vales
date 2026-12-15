@@ -1,9 +1,10 @@
 # Acceso con cuentas (F1): contención, alta, publicación y rollback
 
-Este documento acompaña a la rama `f1-autenticacion`. **Nada de lo que describe
-se ha ejecutado en producción.** Cada paso que toca producción (Firebase
-Console, reglas, GitHub Pages) lo hace el propietario del proyecto, en el orden
-indicado, después de revisar esta rama.
+Este documento acompañó a la rama `f1-autenticacion`. **F1 está publicada y
+operativa desde el 14 dic 2026** y desde ese mismo día rigen las reglas de F2
+(ruleset `240c94b0…`), que conservan este modelo de acceso. Estado vigente:
+`docs/HANDOFF.md`. Cada paso que toca producción (Firebase Console, reglas,
+GitHub Pages) lo hace el propietario del proyecto, con autorización.
 
 > En este repositorio público no van correos, contraseñas, PIN ni nombres de
 > los operadores. Aquí se les llama **operador 1** y **operador 2**.
@@ -27,7 +28,11 @@ protege los datos son la cuenta y las reglas.
 
 ## 2. Contención urgente (antes de publicar F1)
 
-> **Estado: F1 PUBLICADA el 14 dic 2026, 17:36 CST.** Reglas R2 (ruleset
+> **Estado actual: reglas F2** (ruleset `240c94b0-464c-4a4a-800f-3b911e576f6a`,
+> 14 dic 2026, 19:04 CST), con el mismo acceso por cuenta. Vuelta atrás:
+> `docs/espacios.md`, «Recuperación».
+>
+> **F1 PUBLICADA el 14 dic 2026, 17:36 CST.** Reglas R2 (ruleset
 > `ab533e83-bcef-4470-b80a-30f6a7c4fdcc`, idéntico a `firestore.rules`) y app
 > `2026-12-14-1` (`main` = `c8c6d16`). Si surge un problema de seguridad se
 > vuelve **sólo** a la pausa (`reglas/pausa.rules`), nunca a las reglas públicas.

@@ -98,6 +98,17 @@ hdiutil detach /Volumes/RespaldoVales
 Copia `RespaldoVales.dmg` (sigue cifrado) a un **segundo lugar**, por ejemplo un disco externo.
 Nunca lo copies al repositorio, a una carpeta sin cifrar ni a un chat.
 
+## Respaldos hechos
+
+Todos dentro de `RespaldoVales.dmg` (AES-256), cada uno en su carpeta; ninguno sobrescribe a otro.
+
+| Carpeta | Cuándo | Contenido |
+| --- | --- | --- |
+| `respaldo-20261214-033817Z` | 13 dic 2026, 21:38 CST (antes del corte a F1) | `vales` e `inventario` |
+| `respaldo-20261215-171447Z` | 15 dic 2026, 11:14 CST (antes del registro global) | colecciones de F2; registro global y Personal todavía vacíos |
+
+Los dos están verificados (hashes, recuentos con el `COUNT` del servidor y restauración idéntica en un emulador). El siguiente ya incluirá el registro global.
+
 ## Qué NO cubre
 
 - **Cuentas de Firebase Authentication.** Son dos y se recrean en minutos. Habría que actualizar los UID en `firestore.rules`.
