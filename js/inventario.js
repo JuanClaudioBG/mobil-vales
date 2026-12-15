@@ -2,9 +2,11 @@
 //  Inventario de vales físicos de Combusa
 // ============================================================================
 //
-//  Cada documento de la colección `inventario` representa UN vale de papel del
-//  PDF que entrega la gasolinera. El ID del documento ES el folio, así que
-//  Firestore impide por construcción tener dos veces el mismo folio.
+//  Cada documento del inventario del espacio activo (inventario/ en Spectro,
+//  espacios/personal/inventario/ en Personal; ver js/espacio.js) representa
+//  UN vale de papel del PDF. El ID del documento ES el folio, así que
+//  Firestore impide por construcción tener dos veces el mismo folio en un
+//  espacio; el registro global (codigos/, folios/) evita el mismo QR en dos.
 //
 //  Ciclo de vida del status:
 //    revision_requerida → disponible (tras aprobación manual)
@@ -27,16 +29,11 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 
 import {
-  INVENTARIO_COLLECTION,
   INVENTARIO_MONTOS,
   INVENTARIO_STATUS,
 } from "./config.js";
+import { REGISTRO } from "./espacio.js";
 import { escapeHtml, money, todayInput, withRetry, coincideBusqueda, mensajeError } from "./utils.js";
-import { extractVouchersFromPdf } from "./pdf-vales.js";
-
-// Vales por lote de escritura. 50 documentos ≈ 250KB por petición: muy por
-// debajo del tope de Firestore (500 operaciones) y cómodo en móvil.
-const CHUNK_SIZE = 50;
 
 const STATUS_LABELS = {
   disponible: "Disponible",
@@ -52,7 +49,11 @@ const FILTER_STATUS_LABELS = {
 
 let db = null;
 let inventarioRef = null;
+let rutaInventario = ["inventario"];
+let espacio = null; // ESPACIOS[id] del espacio activo
 let deps = {};
+// Personal no importa hasta que el registro global está completo (null: sin consultar).
+let importacionPermitida = null;
 
 // Existencias por denominación: monto -> nº de folios con status "disponible".
 // Es un COUNT del servidor (~150 bytes por denominación), NO la lista de
@@ -100,7 +101,9 @@ let el = {};
 export function initInventario(options) {
   db = options.db;
   deps = options;
-  inventarioRef = collection(db, INVENTARIO_COLLECTION);
+  espacio = options.espacio || null;
+  rutaInventario = [...(options.ruta || ["inventario"])];
+  inventarioRef = collection(db, ...rutaInventario);
 
   el = {
     importBtn: $("#btn-importar-pdf"),
@@ -120,7 +123,12 @@ export function initInventario(options) {
     empty: $("#inv-empty"),
     error: $("#inv-error"),
     count: $("#inv-count"),
+    titulo: $("#inv-titulo"),
+    bloqueado: $("#inv-import-bloqueado"),
+    fotoInput: $("#qr-foto-input"),
   };
+  // Spectro conserva su título; Personal no presume el proveedor de su PDF.
+  if (espacio && espacio.id !== "spectro" && el.titulo) el.titulo.textContent = `Inventario de vales · ${espacio.nombre}`;
 
   // Filtros de la tabla.
   fillOptions(el.filtroStatus, [["", "Todos los estados"]].concat(
@@ -147,9 +155,36 @@ export function initInventario(options) {
   // que lee del servidor sí puede, y un fallo se habría perdido en una promesa
   // rechazada sin capturar, dejando la tabla callada.
   el.refreshBtn.addEventListener("click", () => renderInventarioAdmin(true));
+  el.refreshBtn.addEventListener("click", () => {
+    if (espacio && espacio.id !== "spectro" && importacionPermitida !== true) comprobarImportacion();
+  });
+  el.fotoInput.addEventListener("change", onFotoElegida);
 
   // Carga en segundo plano del pool de asignación: no bloquea la interfaz.
   ensurePool().catch((err) => console.error("[inventario] pool:", err));
+  if (espacio && espacio.id !== "spectro") comprobarImportacion();
+}
+
+/* Personal: la importación queda cerrada hasta que el registro global de los
+   códigos anteriores a F2 esté completo (también lo exigen las reglas). */
+async function comprobarImportacion() {
+  try {
+    const { importacionAbierta } = await import("./importacion.js");
+    importacionPermitida = await importacionAbierta(db, espacio.id);
+  } catch (err) {
+    console.warn("[inventario] registro global:", err && err.code ? err.code : err);
+    importacionPermitida = null;
+  }
+  pintarImportacion();
+}
+function pintarImportacion() {
+  if (!el.bloqueado) return;
+  const cerrada = espacio && espacio.id !== "spectro" && importacionPermitida !== true;
+  el.bloqueado.hidden = !cerrada;
+  el.bloqueado.textContent = importacionPermitida === null
+    ? "No se pudo comprobar si la importación de este inventario está habilitada. Pulsa «Actualizar» para volver a intentarlo."
+    : "La importación de PDF de Personal se habilitará cuando termine el registro global de los códigos que ya existen (protección contra vales duplicados).";
+  el.importBtn.disabled = cerrada;
 }
 
 function fillOptions(select, pairs) {
@@ -431,7 +466,7 @@ async function ventanaDisponibles(monto, tope) {
 
 // Referencia al documento de inventario de un folio (para el writeBatch).
 export function inventarioDocRef(folio) {
-  return doc(db, INVENTARIO_COLLECTION, String(folio));
+  return doc(db, ...rutaInventario, String(folio));
 }
 
 // Campos que marcan un vale como asignado.
@@ -555,13 +590,14 @@ export function refrescarExistencias() {
 }
 
 // ===========================================================================
-//  Importación del PDF
+//  Importación del PDF  (js/importacion.js, bajo demanda)
 // ===========================================================================
-async function onImportClick() {
-  const ok = await deps.requestAdminPin(
-    "Importar el PDF de vales de Combusa al inventario."
-  );
-  if (!ok) return;
+// El PIN se pide al CONFIRMAR, con la vista previa y el inventario de destino
+// delante (D7), no antes de elegir el archivo.
+let importando = false;
+
+function onImportClick() {
+  if (importando) return;
   el.fileInput.value = ""; // permite volver a elegir el mismo archivo
   el.fileInput.click();
 }
@@ -580,6 +616,7 @@ function mensajeImportacion(err) {
 async function onFileChosen(e) {
   const file = e.target.files && e.target.files[0];
   if (!file) return;
+  importando = true;
   try {
     await importarPdf(file);
   } catch (err) {
@@ -587,7 +624,9 @@ async function onFileChosen(e) {
     setProgress("");
     showError(mensajeImportacion(err));
   } finally {
+    importando = false;
     el.importBtn.disabled = false;
+    pintarImportacion();
     el.fileInput.value = "";
   }
 }
@@ -596,115 +635,69 @@ async function importarPdf(file) {
   hideError();
   el.resumen.hidden = true;
   el.importBtn.disabled = true;
-  setProgress("Cargando el lector de PDF…");
-
-  // 1) Leer el PDF (folio, monto, vencimiento y QR de cada vale).
-  const { vouchers, problemas } = await extractVouchersFromPdf(file, (p) => {
-    setProgress(
-      `Analizando PDF… página ${p.page}/${p.pages} · ${p.found} vales encontrados`
-    );
-  });
-
-  if (vouchers.length === 0) {
+  setProgress("Preparando la importación…");
+  const imp = await import("./importacion.js");
+  if (!(await imp.importacionAbierta(db, espacio.id))) {
+    importacionPermitida = false;
     setProgress("");
+    pintarImportacion();
+    return;
+  }
+
+  // 1) Leer y clasificar (sin escribir nada todavía).
+  const datos = await imp.analizarPdf(file, { db, espacio: espacio.id, onProgress: setProgress });
+  setProgress("");
+  if (datos.vales.length === 0) {
     showError(
-      "No se encontró ningún vale en el PDF. ¿Es el archivo de vales de Combusa? " +
-        (problemas.length ? "Detalle: " + problemas[0] : "")
+      "No se encontró ningún vale en el PDF. ¿Tiene el formato de los PDF de vales de Combusa? " +
+        (datos.problemas.length ? "Detalle: " + datos.problemas[0] : "")
     );
     return;
   }
 
-  // 2) Descartar folios que ya están en el inventario.
-  setProgress("Comprobando folios ya importados…");
-  await cargarTodos(true);
-  const existentes = new Set(todos.map((v) => String(v.folio)));
-  const duplicados = vouchers.filter((v) => existentes.has(String(v.folio)));
-  let nuevos = vouchers.filter((v) => !existentes.has(String(v.folio)));
-
-  // Denominaciones que las reglas de Firestore no aceptarían.
-  const rechazados = nuevos.filter((v) => !INVENTARIO_MONTOS.includes(Number(v.monto)));
-  nuevos = nuevos.filter((v) => INVENTARIO_MONTOS.includes(Number(v.monto)));
-
-  if (nuevos.length === 0) {
-    setProgress("");
-    mostrarResumen(
-      `ℹ️ No se importó ningún vale nuevo: los ${duplicados.length} folios del PDF ya estaban en el inventario.`
-    );
-    await cargarTodos(true);
-    renderInventario();
-    return;
-  }
-
-  // 3) Guardar por lotes, informando del avance.
-  // Quién importa: la cuenta abierta (las reglas exigen su nombre y su UID).
+  // 2) Vista previa con el destino destacado y, al confirmar, el PIN.
+  const n = datos.importar.length;
+  if (!(await imp.confirmarVistaPrevia({ archivo: file.name, espacio: espacio.id, ...datos })) || n === 0) return;
+  const nombre = espacio.nombre.toUpperCase();
+  if (!(await deps.requestAdminPin(`Importar ${n} ${n === 1 ? "vale" : "vales"} al inventario ${nombre}.`))) return;
   const operador = deps.getOperador && deps.getOperador();
   if (!operador) throw new Error("No se reconoce la cuenta con la que entraste. Cierra la app y vuelve a abrirla.");
-  let guardados = 0;
-  for (let i = 0; i < nuevos.length; i += CHUNK_SIZE) {
-    const lote = nuevos.slice(i, i + CHUNK_SIZE);
-    const batch = writeBatch(db);
-    for (const v of lote) {
-      const requiereRevision = Boolean(v.decodeError);
-      const docData = {
-        folio: String(v.folio),
-        monto: Number(v.monto),
-        status: requiereRevision ? "revision_requerida" : "disponible",
-        vencimiento: v.vencimiento || null,
-        qrImageBase64: v.qrImageBase64,
-        asignadoA: null,
-        asignadoEn: null,
-        batchId: null,
-        importadoEn: serverTimestamp(),
-        importadoPor: operador.nombre,
-        importadoPorUid: operador.uid,
-      };
-      if (requiereRevision) {
-        docData.decodeError = true;
-        docData.decodedPayload =
-          typeof v.decodedPayload === "string" ? v.decodedPayload : null;
-      }
-      batch.set(inventarioDocRef(v.folio), docData);
-    }
-    await batch.commit();
-    guardados += lote.length;
-    setProgress(`Importando… ${guardados}/${nuevos.length} vales`);
-  }
+
+  // 3) Lotes de 10 con su registro global.
+  setProgress(`Importando… 0/${n} vales`);
+  const { guardados, error } = await imp.escribirImportacion(db, espacio.id, datos.importar, operador, setProgress);
+  setProgress("");
 
   // 4) Resumen.
-  setProgress("");
-  const detalle = resumenPorMonto(nuevos);
-  const validos = nuevos.filter((v) => !v.decodeError).length;
-  const requierenRevision = nuevos.length - validos;
-  const avisos = [];
-  if (duplicados.length) {
-    avisos.push(`${duplicados.length} folios ya existían y se omitieron`);
-  }
-  if (rechazados.length) {
-    avisos.push(
-      `${rechazados.length} con denominación no permitida (${[
-        ...new Set(rechazados.map((v) => money(v.monto))),
-      ].join(", ")})`
+  const hechos = datos.importar.slice(0, guardados);
+  const cuenta = (tipo) => hechos.filter((i) => i.tipo === tipo).length;
+  const disponibles = cuenta("disponible");
+  const detalle = resumenPorMonto(hechos.filter((i) => i.tipo === "disponible").map((i) => i.v));
+  const revision = guardados - disponibles;
+  if (guardados) {
+    mostrarResumen(
+      `✅ ${guardados} vales importados a ${nombre}: ${disponibles} disponibles` +
+        (revision ? `, ${revision} en revisión` : "") +
+        (detalle ? `\n${detalle}` : "") +
+        (datos.omitir.length ? `\nℹ️ ${datos.omitir.length} omitidos (detalle en la vista previa)` : "")
     );
+    deps.showToast(`✅ ${guardados} importados a ${nombre}`);
   }
-  if (problemas.length) avisos.push(`${problemas.length} vales ilegibles en el PDF`);
-
-  mostrarResumen(
-    `✅ ${guardados} vales importados: ${validos} válidos, ${requierenRevision} requieren revisión` +
-      (detalle ? `\n${detalle}` : "") +
-      (avisos.length ? `\n⚠️ ${avisos.join(" · ")}` : "")
-  );
-  // Sólo cuántos: el detalle lleva folios (se muestra en pantalla, no en la consola).
-  if (problemas.length) console.warn("[inventario] vales ilegibles:", problemas.length);
-
-  deps.showToast(
-    `✅ ${guardados} importados · ${requierenRevision} requieren revisión`
-  );
-
   await Promise.all([cargarTodos(true), refreshStock()]);
   loteSeleccionado = "";
   el.filtroStatus.value = "disponible";
   el.filtroMonto.value = "";
   renderInventario();
+  if (error) {
+    console.error("[inventario] lote de importación:", error && error.code ? error.code : error);
+    const causa = error.code === "permission-denied"
+      ? "Alguno de los códigos del siguiente lote se registró mientras tanto (por ejemplo, desde otro teléfono)."
+      : mensajeError(error, "guardar el siguiente lote");
+    showError(
+      `La importación se detuvo: ${guardados} de ${n} vales quedaron guardados. ${causa} ` +
+        "Vuelve a importar el mismo PDF para continuar: lo ya guardado se reconoce y se omite."
+    );
+  }
 }
 
 // "45×$200, 20×$300, 30×$500, 10×$1,000"
@@ -880,15 +873,18 @@ function renderTabla() {
             year: "numeric",
           })
         : "—";
+    const conLectura = typeof v.huella === "string" && v.huella;
     const payload =
-      status === "revision_requerida"
-        ? v.decodedPayload || "No se pudo decodificar"
-        : "—";
+      status !== "revision_requerida"
+        ? "—"
+        : v.motivoRevision === "folio-repetido"
+          ? "Folio repetido: ya existe con otro QR"
+          : v.decodedPayload || "No se pudo decodificar";
     const accion =
       status === "revision_requerida"
         ? `<button type="button" class="btn-secondary inv-approve" data-approve-folio="${escapeHtml(
             String(v.folio)
-          )}">Aprobar</button>`
+          )}">${conLectura ? "Aprobar" : "Leer QR y aprobar"}</button>`
         : "—";
     // Quién importó y quién aprobó, sólo si quedó guardado (los folios
     // anteriores a las cuentas no lo tienen).
@@ -916,6 +912,18 @@ function renderTabla() {
   el.count.textContent = `${filas.length} de ${lote.length} vales de ${loteSeleccionado === "" ? "todo el inventario" : "esta carga"}`;
 }
 
+// ===========================================================================
+//  Revisión y aprobación (D5, D6)
+// ===========================================================================
+//  · Con su código registrado (folio repetido con otro QR): se aprueba tal
+//    cual, dejando constancia de quién lo aprobó.
+//  · Sin lectura válida (QR ilegible, o folio en revisión anterior a F2): NO
+//    se aprueba a ciegas. Primero se intenta leer la imagen guardada; si no
+//    se puede, se pide una foto o captura del QR impreso. La lectura tiene que
+//    contener el folio y su código no puede estar en otro folio ni en el otro
+//    inventario (lo comprueban las reglas al registrarlo en codigos/).
+let fotoPendiente = null;
+
 async function onTableClick(event) {
   const button = event.target.closest("[data-approve-folio]");
   if (!button || !el.body.contains(button)) return;
@@ -923,15 +931,89 @@ async function onTableClick(event) {
   const folio = String(button.dataset.approveFolio || "");
   const voucher = todos.find((v) => String(v.folio) === folio);
   if (!voucher || statusEfectivo(voucher) !== "revision_requerida") return;
-
-  const payload = voucher.decodedPayload || "sin payload decodificado";
-  const ok = await deps.requestAdminPin(
-    `Aprobar el folio ${formatFolio(folio)}. Payload QR: ${payload}`
-  );
-  if (!ok) return;
-
-  button.disabled = true;
   hideError();
+  if (typeof voucher.huella === "string" && voucher.huella) {
+    await aprobarTalCual(voucher, button);
+    return;
+  }
+  button.disabled = true;
+  try {
+    const { decodeQrBase64 } = await import("./pdf-vales.js");
+    const { lecturaDe } = await import("./importacion-plan.js");
+    let texto = null;
+    try {
+      texto = voucher.qrImageBase64 ? await decodeQrBase64(voucher.qrImageBase64) : null;
+    } catch (_) {
+      texto = null;
+    }
+    const lectura = texto ? await lecturaDe(texto, voucher.folio) : null;
+    if (lectura) {
+      await aprobarConLectura(voucher, lectura, null);
+      return;
+    }
+    // La imagen guardada no sirve: una foto o captura del QR impreso.
+    fotoPendiente = voucher;
+    deps.showToast(`📷 Toma una foto del QR del folio ${formatFolio(folio)} (o elige una captura)`);
+    el.fotoInput.value = "";
+    el.fotoInput.click();
+  } catch (err) {
+    console.error("[inventario] lectura para aprobar:", err && err.code ? err.code : err);
+    showError(mensajeImportacion(err));
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function onFotoElegida(e) {
+  const file = e.target.files && e.target.files[0];
+  const voucher = fotoPendiente;
+  fotoPendiente = null;
+  el.fotoInput.value = "";
+  if (!file || !voucher) return;
+  hideError();
+  try {
+    const { decodeQrDeArchivo, decodeQrBase64 } = await import("./pdf-vales.js");
+    const { lecturaDe, normalizarQr } = await import("./importacion-plan.js");
+    const texto = await decodeQrDeArchivo(file);
+    if (!texto) {
+      showError(`No se encontró ningún QR legible en la imagen. El folio ${formatFolio(voucher.folio)} sigue bloqueado: prueba con otra foto, de cerca y con buena luz.`);
+      return;
+    }
+    const lectura = await lecturaDe(texto, voucher.folio);
+    if (!lectura) {
+      showError(`El QR de la imagen no corresponde al folio ${formatFolio(voucher.folio)} (no lo contiene). El folio sigue bloqueado.`);
+      return;
+    }
+    // Imagen nueva generada a partir del contenido leído, y comprobada: lo que
+    // se comparta será exactamente ese QR.
+    const imagen = imagenQrDe(lectura.qrContenido);
+    if (!imagen || normalizarQr(await decodeQrBase64(imagen)) !== lectura.qrContenido) {
+      throw new Error("No se pudo preparar la imagen del QR. Revisa la conexión e inténtalo de nuevo.");
+    }
+    await aprobarConLectura(voucher, lectura, imagen);
+  } catch (err) {
+    console.error("[inventario] foto del QR:", err && err.code ? err.code : err);
+    showError(mensajeImportacion(err));
+  }
+}
+
+// PNG (base64) de un QR con este contenido, con qrcode.js (window.QRCode).
+function imagenQrDe(texto) {
+  if (typeof window.QRCode !== "function") return null;
+  const div = document.createElement("div");
+  new window.QRCode(div, { text: texto, width: 360, height: 360, correctLevel: window.QRCode.CorrectLevel.M });
+  const canvas = div.querySelector("canvas");
+  return canvas ? canvas.toDataURL("image/png").split(",")[1] : null;
+}
+
+async function aprobarTalCual(voucher, button) {
+  const folio = String(voucher.folio);
+  const aviso = voucher.motivoRevision === "folio-repetido"
+    ? " Su número de folio ya existe con OTRO QR: apruébalo sólo si comprobaste que este vale es válido."
+    : "";
+  const ok = await deps.requestAdminPin(`Aprobar el folio ${formatFolio(folio)}.${aviso}`);
+  if (!ok) return;
+  button.disabled = true;
   try {
     // Los metadatos de decodificación se conservan como evidencia; aprobar
     // sólo habilita el vale para entrar al pool de asignación.
@@ -943,15 +1025,74 @@ async function onTableClick(event) {
       aprobadoPor: operador.nombre,
       aprobadoPorUid: operador.uid,
     });
-    todosCargados = false;
-    await Promise.all([cargarTodos(true), refreshStock()]);
-    renderInventario();
-    deps.showToast(`✅ Folio ${formatFolio(folio)} aprobado`);
+    await trasAprobar(folio);
   } catch (err) {
     console.error("[inventario] aprobación:", err);
     button.disabled = false;
     showError(mensajeError(err, `aprobar el folio ${formatFolio(folio)}`));
   }
+}
+
+async function aprobarConLectura(voucher, lectura, imagen) {
+  const folio = String(voucher.folio);
+  const muestra = lectura.qrContenido.length > 60 ? lectura.qrContenido.slice(0, 57) + "…" : lectura.qrContenido;
+  const ok = await deps.requestAdminPin(
+    `Aprobar el folio ${formatFolio(folio)} con esta lectura de su QR: «${muestra}»` +
+      (imagen ? " La imagen guardada se sustituye por el QR leído." : "")
+  );
+  if (!ok) return;
+  const operador = deps.getOperador && deps.getOperador();
+  try {
+    if (!operador) throw new Error("No se reconoce la cuenta con la que entraste.");
+    const canon = folio.replace(/^0+(?=[0-9])/, "");
+    // Si nadie tiene aún este número de folio, el vale aprobado se queda con
+    // él (D5: otro QR con el mismo folio entrará después en revisión).
+    const folioGlobal = await withRetry(() => getDocFromServer(doc(db, ...REGISTRO.folios, canon)));
+    const batch = writeBatch(db);
+    batch.update(inventarioDocRef(folio), {
+      status: "disponible",
+      aprobadoPor: operador.nombre,
+      aprobadoPorUid: operador.uid,
+      qrContenido: lectura.qrContenido,
+      huella: lectura.huella,
+      folioCanonico: canon,
+      ...(imagen ? { qrImageBase64: imagen } : {}),
+    });
+    batch.set(doc(db, ...REGISTRO.codigos, lectura.huella), {
+      espacio: espacio ? espacio.id : "spectro",
+      folio,
+      creadoEn: serverTimestamp(),
+      creadoPor: operador.nombre,
+      creadoPorUid: operador.uid,
+    });
+    if (!folioGlobal.exists()) {
+      batch.set(doc(db, ...REGISTRO.folios, canon), {
+        espacio: espacio ? espacio.id : "spectro",
+        folio,
+        huella: lectura.huella,
+        creadoEn: serverTimestamp(),
+        creadoPor: operador.nombre,
+        creadoPorUid: operador.uid,
+      });
+    }
+    await batch.commit();
+    await trasAprobar(folio);
+  } catch (err) {
+    console.error("[inventario] aprobación con lectura:", err && err.code ? err.code : err);
+    showError(
+      err && err.code === "permission-denied"
+        ? `No se aprobó el folio ${formatFolio(folio)}: ese QR ya está registrado en otro folio o en el otro inventario.`
+        : mensajeError(err, `aprobar el folio ${formatFolio(folio)}`)
+    );
+  }
+}
+
+async function trasAprobar(folio) {
+  todosCargados = false;
+  qrImagenCache.delete(String(folio));
+  await Promise.all([cargarTodos(true), refreshStock()]);
+  renderInventario();
+  deps.showToast(`✅ Folio ${formatFolio(folio)} aprobado`);
 }
 
 /* El folio es un IDENTIFICADOR, no una cantidad: se muestra tal cual está

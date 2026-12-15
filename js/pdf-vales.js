@@ -630,7 +630,7 @@ async function extractQrBase64(page, rect) {
 // Decodifica exactamente el PNG que se guardará en Firestore. Así la
 // validación comprueba la misma imagen que luego verá/compartirá la app, no un
 // lienzo intermedio que podría tener distinto recorte o escala.
-async function decodeQrBase64(base64) {
+export async function decodeQrBase64(base64) {
   const jsQR = await loadJsQr(); // si no carga, lanza el aviso de la CDN
 
   const image = new Image();
@@ -656,6 +656,34 @@ async function decodeQrBase64(base64) {
   return decoded && typeof decoded.data === "string" && decoded.data
     ? decoded.data
     : null;
+}
+
+/* Lee el QR de una FOTO o captura (aprobación con lectura nueva, D6). La
+   imagen se reduce a 1600 px como máximo: jsQR es lento con fotos enteras y
+   no gana nada con más resolución. Devuelve el texto o null. */
+export async function decodeQrDeArchivo(file) {
+  const jsQR = await loadJsQr();
+  const url = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    const loaded = new Promise((resolve, reject) => {
+      image.onload = resolve;
+      image.onerror = () => reject(new Error("No se pudo abrir la imagen. Prueba con una foto o captura en JPG o PNG."));
+    });
+    image.src = url;
+    await loaded;
+    const escala = Math.min(1, 1600 / Math.max(image.naturalWidth, image.naturalHeight));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * escala));
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * escala));
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const decoded = jsQR(pixels.data, pixels.width, pixels.height, { inversionAttempts: "attemptBoth" });
+    return decoded && typeof decoded.data === "string" && decoded.data ? decoded.data : null;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
 
 export function qrPayloadMatchesFolio(decodedPayload, folio) {
