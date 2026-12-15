@@ -1,7 +1,7 @@
 rules_version = '2';
 
 // ===============================================================
-//  Reglas de seguridad  —  App de vales de gasolina (F1: acceso con cuenta)
+//  Reglas de seguridad  —  App de vales de gasolina (F2: dos espacios)
 // ===============================================================
 //
 //  QUIÉN: sólo los dos operadores, identificados por el UID de su cuenta de
@@ -10,17 +10,38 @@ rules_version = '2';
 //  iniciadas antes de su `sesionDesde` (revocación). Ver operadores().
 //
 //  QUÉ: además se valida la FORMA de cada documento y la integridad de la
-//  asignación, la anulación y la devolución de folios. Esas garantías no
-//  cambiaron con F1: esOperador() no lee ningún documento, así que tampoco
-//  cambia el presupuesto de accesos (ver docs/HANDOFF.md).
+//  asignación, la anulación y la devolución de folios. esOperador() no lee
+//  ningún documento, así que no gasta accesos (ver docs/HANDOFF.md).
 //
 //  El PIN de la app es sólo un bloqueo local del teléfono; no interviene aquí.
+//
+//  ESPACIOS (F2). Dos inventarios independientes con las MISMAS reglas:
+//    · Spectro:  vales/  e  inventario/            (las colecciones de siempre)
+//    · Personal: espacios/personal/vales/  e  espacios/personal/inventario/
+//  El bloque de Personal es una copia GENERADA del de Spectro en la que sólo
+//  cambian las rutas y el nombre del espacio:
+//      node herramientas/reglas/espacios.mjs --escribir
+//  tests/verify-reglas-espacios.mjs falla si los dos bloques difieren en algo
+//  más. Como cada bloque sólo construye rutas de SU espacio, un vale de
+//  Personal no puede tocar un folio de Spectro ni al revés.
+//
+//  REGISTRO GLOBAL de códigos (común a los dos espacios):
+//    · codigos/{huella}: huella = SHA-256 (hex) del contenido del QR, tal como
+//      lo leyó la app (NFC y sin espacios a los lados). Un código canjeable
+//      sólo puede estar en UN folio de UN espacio. Las reglas recalculan la
+//      huella sobre el contenido guardado con hashing.sha256.
+//    · folios/{folioCanónico}: el folio sin ceros a la izquierda. Un folio
+//      repetido con OTRO QR no entra como disponible: va a revisión.
+//  Las reglas no pueden comprobar que la IMAGEN del QR corresponde al texto
+//  (no decodifican imágenes): lo audita herramientas/respaldo/verificar.mjs.
+//  Personal sólo importa cuando control/registroGlobal dice que los códigos
+//  anteriores a F2 ya están registrados (importacionAbierta).
 //
 // ===============================================================
 //  Modelo de datos asumido
 // ===============================================================
 //
-//  Colección: vales
+//  Colección: vales  (y espacios/personal/vales)
 //  ID de documento: automático (addDoc)
 //  Campos:
 //    - nombre:         string   (requerido, 1..100)
@@ -39,9 +60,9 @@ rules_version = '2';
 //    - anuladoEn:      timestamp (opcional; cuándo se anuló)
 //    - batchId:        string    (opcional, <=64; id del lote para dedupe)
 //    - esquema:        int       (2 obligatorio en altas nuevas; ausente en históricos)
-//    - qrCode:         string    (opcional, <=64; código del vale: COMBUSA-{FOLIO}
-//                                 si sale del inventario, o el código de prueba
-//                                 SPECTRO-FUEL-{AÑO}-{8 CHARS} si no)
+//    - qrCode:         string    (opcional, <=64; COMBUSA-{FOLIO}; los vales
+//                                 históricos pueden traer el antiguo código
+//                                 de prueba SPECTRO-FUEL-…)
 //    - folio:          string    (opcional, <=16, sólo dígitos; folio real del
 //                                 vale físico de Combusa asignado a este vale)
 //    - vencimiento:    string    (opcional, "YYYY-MM-DD"; vencimiento del vale
@@ -53,10 +74,10 @@ rules_version = '2';
 //                                 en vez de 'fechaVale'. Se permite para poder
 //                                 actualizarlos/anularlos.)
 //
-//  Colección: inventario
+//  Colección: inventario  (y espacios/personal/inventario)
 //  ID de documento: EL FOLIO (p. ej. "117765"). Al usar el folio como ID,
 //                   Firestore impide por construcción importar dos veces el
-//                   mismo vale físico.
+//                   mismo vale físico en el mismo espacio.
 //  Campos:
 //    - folio:          string   (requerido, 1..16, sólo dígitos; == ID del doc)
 //    - monto:          number   (requerido, en [200, 300, 500, 1000])
@@ -66,19 +87,23 @@ rules_version = '2';
 //    - vencimiento:    string   (requerido pero puede ser null; "YYYY-MM-DD")
 //    - qrImageBase64:  string   (requerido, <=80000; PNG en base64 del QR real
 //                                extraído del PDF de Combusa. ~6KB por vale)
-//    - decodeError:    bool     (sólo si requiere revisión; siempre true)
-//    - decodedPayload: string   (sólo si requiere revisión; null o <=2048;
-//                                texto devuelto por jsQR)
+//    - folioCanonico:  string   (F2: el folio sin ceros a la izquierda)
+//    - qrContenido:    string   (F2, QR leído: contenido normalizado, <=2048)
+//    - huella:         string   (F2, QR leído: sha256(qrContenido) en hex)
+//    - motivoRevision: string   (F2, al importar en revisión: 'qr-ilegible'
+//                                o 'folio-repetido'; se conserva al aprobar)
+//    - decodeError:    bool     (QR ilegible; siempre true)
+//    - decodedPayload: string   (QR ilegible: null o <=2048; texto de jsQR)
+//                               Una lectura corregida se aporta al APROBAR
+//                               (qrContenido, huella, folioCanonico e imagen
+//                               nueva); decodeError queda como evidencia.
 //    - asignadoA:      string   (o null; persona a la que se asignó)
 //    - asignadoEn:     timestamp(o null; cuándo se asignó)
 //    - batchId:        string   (o null, <=64; lote de registro que lo asignó)
 //    - asignadoValeId: string   (ID exacto del vale dueño; requerido al asignar,
 //                                null al devolver; puede faltar en históricos)
 //    - devueltoPorVale: string  (opcional; ID del vale cuya anulación devolvió
-//                                el folio por última vez. Sólo se escribe en
-//                                la devolución: es lo que permite a las reglas
-//                                comprobar que la devolución corresponde a la
-//                                asignación vigente. Ver invIsReturn().)
+//                                el folio por última vez. Ver invIsReturn().)
 //    - importadoEn:    timestamp(requerido; serverTimestamp() de la importación)
 //    - importadoPor:   string   (requerido, 1..100; importaciones nuevas =
 //                                nombre de la cuenta, token.name)
@@ -117,12 +142,19 @@ service cloud.firestore {
     }
 
     // Autoría de una escritura nueva: el UID es el de la petición y el nombre
-    // visible es el nombre de la cuenta (no lo teclea nadie). Basta con esto:
-    // estos campos sólo se pueden escribir al crear, anular, importar o
-    // aprobar, y en las cuatro rutas se exige autoria().
+    // visible es el nombre de la cuenta (no lo teclea nadie).
     function autoria(campoNombre, campoUid) {
       return request.resource.data[campoUid] == request.auth.uid &&
              request.resource.data[campoNombre] == request.auth.token.name;
+    }
+
+    // Importar en Personal sólo se abre cuando el registro global de los
+    // códigos que ya existían está completo (control/registroGlobal lo escribe
+    // la herramienta de registro inicial; ningún cliente puede escribirlo).
+    // Spectro no lo lee: sus importaciones siguen igual que siempre.
+    function importacionAbierta(espacio) {
+      return espacio == 'spectro' ||
+             get(/databases/$(database)/documents/control/registroGlobal).data.get('completo', false) == true;
     }
 
     // --------- Funciones de ayuda ---------
@@ -210,36 +242,6 @@ service cloud.firestore {
              (!('esquema' in request.resource.data) || request.resource.data.esquema == 2);
     }
 
-    function nuevaAsignacionCorresponde(valeId) {
-      let inv = getAfter(/databases/$(database)/documents/inventario/$(request.resource.data.folio)).data;
-      return inv.status == 'asignado' &&
-             inv.asignadoValeId == valeId &&
-             inv.batchId == request.resource.data.batchId &&
-             inv.monto == request.resource.data.monto &&
-             inv.asignadoEn == request.time;
-    }
-
-    // Toda alta usa el esquema nuevo y un folio real. Las excepciones legacy
-    // sólo consultan resource en UPDATE: omitir esquema/folio no abre un alta.
-    function isValidNewVale(valeId) {
-      return hasOnlyAllowedFields() &&
-             hasValidCommonFields() &&
-             valeId.matches('^[A-Za-z0-9_-]{1,64}$') &&
-             request.resource.data.esquema == 2 &&
-             request.resource.data.monto in [200, 300, 500, 1000] &&
-             request.resource.data.folio is string &&
-             isValidString('batchId', 1, 64) &&
-             request.resource.data.anulado == false &&
-             !('anuladoEn' in request.resource.data) &&
-             !('anuladoPor' in request.resource.data) &&
-             !('anuladoPorUid' in request.resource.data) &&
-             autoria('registradoPor', 'registradoPorUid') &&
-             request.resource.data.fechaVale is timestamp &&
-             request.resource.data.createdAt is timestamp &&
-             request.resource.data.createdAt == request.time &&
-             nuevaAsignacionCorresponde(valeId);
-    }
-
     // UPDATE: tolera documentos ANTIGUOS (campo 'fecha' en vez de 'fechaVale',
     // y sin 'createdAt'). Así se pueden anular vales guardados con el esquema
     // anterior sin relajar la validación de los documentos nuevos.
@@ -255,72 +257,125 @@ service cloud.firestore {
               request.resource.data.createdAt is timestamp);
     }
 
-    function devolucionExacta(valeId) {
-      let antes = get(/databases/$(database)/documents/inventario/$(resource.data.folio)).data;
-      let despues = getAfter(/databases/$(database)/documents/inventario/$(resource.data.folio)).data;
-      return antes.status == 'asignado' &&
-             antes.get('asignadoValeId', null) == valeId &&
-             antes.batchId == resource.data.batchId &&
-             despues.status == 'disponible' &&
-             despues.asignadoValeId == null &&
-             despues.devueltoPorVale == valeId;
+    // Contenido de un QR leído: texto normalizado que contiene el folio y cuya
+    // huella recalculan las reglas. `folio` es sólo dígitos (ya validado), así
+    // que se puede meter en la expresión regular tal cual. Se comprueba al
+    // crear codigos/{huella}, que va en el MISMO lote que el folio: así la
+    // regla del inventario (asignaciones y devoluciones) no paga este coste.
+    function qrContenidoValido(d, folio) {
+      return d.qrContenido is string &&
+             d.qrContenido.size() >= 1 &&
+             d.qrContenido.size() <= 2048 &&
+             d.qrContenido == d.qrContenido.trim() &&
+             d.qrContenido.matches('(?s).*' + folio + '.*') &&
+             d.huella == hashing.sha256(d.qrContenido.toUtf8()).toHexString().lower();
     }
 
-    // Histórico CON folio (anterior a `esquema`): se puede anular y devolver
-    // su folio sólo si el vínculo se demuestra con lo que sí guardaba la
-    // versión anterior. TODAS las condiciones:
-    //   · vale sin 'esquema', con folio string y batchId string no vacío;
-    //   · inventario ANTES: 'asignado', mismo batchId, mismo monto y SIN
-    //     asignadoValeId (si lo tiene, el folio es de un vale nuevo, no de éste);
-    //   · inventario DESPUÉS (mismo lote): 'disponible', batchId y
-    //     asignadoValeId null, devueltoPorVale == ID de este vale.
-    // El orden importa: las guardas van antes de construir la ruta del folio.
-    function devolucionHistorica(valeId) {
-      return !('esquema' in resource.data) &&
-             resource.data.get('folio', null) is string &&
-             resource.data.get('batchId', null) is string &&
-             resource.data.batchId.size() > 0 &&
-             devolucionHistoricaInventario(valeId);
+    // folioCanonico: el folio sin ceros a la izquierda ('0' si todo son ceros).
+    function folioCanonicoValido(d) {
+      return d.folioCanonico is string &&
+             d.folioCanonico.matches('0|[1-9][0-9]{0,15}') &&
+             d.folio.matches('0*' + d.folioCanonico);
     }
 
-    function devolucionHistoricaInventario(valeId) {
-      let antes = get(/databases/$(database)/documents/inventario/$(resource.data.folio)).data;
-      let despues = getAfter(/databases/$(database)/documents/inventario/$(resource.data.folio)).data;
-      return antes.status == 'asignado' &&
-             antes.get('batchId', null) == resource.data.batchId &&
-             antes.monto == resource.data.monto &&
-             antes.get('asignadoValeId', null) == null &&
-             despues.status == 'disponible' &&
-             despues.get('batchId', null) == null &&
-             despues.get('asignadoValeId', null) == null &&
-             despues.get('devueltoPorVale', null) == valeId;
-    }
-
-    function isValidValeAnnulment(valeId) {
-      return isValidUpdatedVale() &&
-             // Un vale se anula UNA sola vez. Sin esto, un dispositivo con la
-             // lista desactualizada podía "volver a anular" un vale ya anulado
-             // y, de paso, devolver al inventario un folio que para entonces
-             // ya pertenecía a otro vale (folio duplicado).
-             resource.data.get('anulado', false) != true &&
-             request.resource.data.diff(resource.data).affectedKeys()
-               .hasOnly(['anulado', 'anuladoEn', 'anuladoPor', 'anuladoPorUid']) &&
-             autoria('anuladoPor', 'anuladoPorUid') &&
-             request.resource.data.anulado == true &&
-             request.resource.data.anuladoEn is timestamp &&
-             request.resource.data.anuladoEn == request.time &&
-             // Tres rutas, y ninguna más:
-             //  1. histórico que nunca tuvo folio: se anula sin inventario;
-             //  2. esquema 2: devolución por ID exacto del vale;
-             //  3. histórico con folio: devolución demostrable por lote y monto
-             //     (devolucionHistorica). Si no se demuestra, requiere revisión.
-             ((!('esquema' in resource.data) && !('folio' in resource.data)) ||
-              (resource.data.get('esquema', null) == 2 && devolucionExacta(valeId)) ||
-              devolucionHistorica(valeId));
-    }
-
+    // ===== ESPACIO spectro =====
     // --------- Colección de vales ---------
     match /vales/{valeId} {
+
+      function nuevaAsignacionCorresponde(valeId) {
+        let inv = getAfter(/databases/$(database)/documents/inventario/$(request.resource.data.folio)).data;
+        return inv.status == 'asignado' &&
+               inv.asignadoValeId == valeId &&
+               inv.batchId == request.resource.data.batchId &&
+               inv.monto == request.resource.data.monto &&
+               inv.asignadoEn == request.time;
+      }
+
+      // Toda alta usa el esquema nuevo y un folio real. Las excepciones legacy
+      // sólo consultan resource en UPDATE: omitir esquema/folio no abre un alta.
+      function isValidNewVale(valeId) {
+        return hasOnlyAllowedFields() &&
+               hasValidCommonFields() &&
+               valeId.matches('^[A-Za-z0-9_-]{1,64}$') &&
+               request.resource.data.esquema == 2 &&
+               request.resource.data.monto in [200, 300, 500, 1000] &&
+               request.resource.data.folio is string &&
+               isValidString('batchId', 1, 64) &&
+               request.resource.data.anulado == false &&
+               !('anuladoEn' in request.resource.data) &&
+               !('anuladoPor' in request.resource.data) &&
+               !('anuladoPorUid' in request.resource.data) &&
+               autoria('registradoPor', 'registradoPorUid') &&
+               request.resource.data.fechaVale is timestamp &&
+               request.resource.data.createdAt is timestamp &&
+               request.resource.data.createdAt == request.time &&
+               nuevaAsignacionCorresponde(valeId);
+      }
+
+      function devolucionExacta(valeId) {
+        let antes = get(/databases/$(database)/documents/inventario/$(resource.data.folio)).data;
+        let despues = getAfter(/databases/$(database)/documents/inventario/$(resource.data.folio)).data;
+        return antes.status == 'asignado' &&
+               antes.get('asignadoValeId', null) == valeId &&
+               antes.batchId == resource.data.batchId &&
+               despues.status == 'disponible' &&
+               despues.asignadoValeId == null &&
+               despues.devueltoPorVale == valeId;
+      }
+
+      // Histórico CON folio (anterior a `esquema`): se puede anular y devolver
+      // su folio sólo si el vínculo se demuestra con lo que sí guardaba la
+      // versión anterior. TODAS las condiciones:
+      //   · vale sin 'esquema', con folio string y batchId string no vacío;
+      //   · inventario ANTES: 'asignado', mismo batchId, mismo monto y SIN
+      //     asignadoValeId (si lo tiene, el folio es de un vale nuevo, no de éste);
+      //   · inventario DESPUÉS (mismo lote): 'disponible', batchId y
+      //     asignadoValeId null, devueltoPorVale == ID de este vale.
+      // El orden importa: las guardas van antes de construir la ruta del folio.
+      function devolucionHistorica(valeId) {
+        return !('esquema' in resource.data) &&
+               resource.data.get('folio', null) is string &&
+               resource.data.get('batchId', null) is string &&
+               resource.data.batchId.size() > 0 &&
+               devolucionHistoricaInventario(valeId);
+      }
+
+      function devolucionHistoricaInventario(valeId) {
+        let antes = get(/databases/$(database)/documents/inventario/$(resource.data.folio)).data;
+        let despues = getAfter(/databases/$(database)/documents/inventario/$(resource.data.folio)).data;
+        return antes.status == 'asignado' &&
+               antes.get('batchId', null) == resource.data.batchId &&
+               antes.monto == resource.data.monto &&
+               antes.get('asignadoValeId', null) == null &&
+               despues.status == 'disponible' &&
+               despues.get('batchId', null) == null &&
+               despues.get('asignadoValeId', null) == null &&
+               despues.get('devueltoPorVale', null) == valeId;
+      }
+
+      function isValidValeAnnulment(valeId) {
+        return isValidUpdatedVale() &&
+               // Un vale se anula UNA sola vez. Sin esto, un dispositivo con la
+               // lista desactualizada podía "volver a anular" un vale ya anulado
+               // y, de paso, devolver al inventario un folio que para entonces
+               // ya pertenecía a otro vale (folio duplicado).
+               resource.data.get('anulado', false) != true &&
+               request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['anulado', 'anuladoEn', 'anuladoPor', 'anuladoPorUid']) &&
+               autoria('anuladoPor', 'anuladoPorUid') &&
+               request.resource.data.anulado == true &&
+               request.resource.data.anuladoEn is timestamp &&
+               request.resource.data.anuladoEn == request.time &&
+               // Tres rutas, y ninguna más:
+               //  1. histórico que nunca tuvo folio: se anula sin inventario;
+               //  2. esquema 2: devolución por ID exacto del vale;
+               //  3. histórico con folio: devolución demostrable por lote y monto
+               //     (devolucionHistorica). Si no se demuestra, requiere revisión.
+               ((!('esquema' in resource.data) && !('folio' in resource.data)) ||
+                (resource.data.get('esquema', null) == 2 && devolucionExacta(valeId)) ||
+                devolucionHistorica(valeId));
+      }
+
       // esOperador() va primero: sin cuenta autorizada no se evalúa (ni se
       // cobra) ninguna lectura de documentos de las validaciones.
       allow read: if esOperador();
@@ -339,7 +394,9 @@ service cloud.firestore {
     //   · un folio no se puede reimportar ni reescribir (los datos del vale
     //     físico son inmutables una vez importados);
     //   · una actualización sólo puede tocar los campos de asignación, así que
-    //     nadie puede "reciclar" un folio cambiándole el monto o el QR.
+    //     nadie puede "reciclar" un folio cambiándole el monto o el QR;
+    //   · (F2) cada folio nuevo deja su código en el registro global, y un
+    //     código ya registrado en cualquier espacio no se vuelve a importar.
     match /inventario/{folio} {
 
       function invHasOnlyAllowedFields() {
@@ -347,22 +404,9 @@ service cloud.firestore {
           ['folio', 'monto', 'status', 'vencimiento', 'qrImageBase64',
            'decodeError', 'decodedPayload', 'asignadoA', 'asignadoEn',
            'batchId', 'importadoEn', 'importadoPor', 'devueltoPorVale', 'asignadoValeId',
-           'importadoPorUid', 'aprobadoPor', 'aprobadoPorUid']
+           'importadoPorUid', 'aprobadoPor', 'aprobadoPorUid',
+           'folioCanonico', 'qrContenido', 'huella', 'motivoRevision']
         );
-      }
-
-      // Campos que pueden faltar o ser null (aún sin asignar).
-      function invNullableString(field, maxLen) {
-        return !(field in request.resource.data) ||
-               request.resource.data[field] == null ||
-               (request.resource.data[field] is string &&
-                request.resource.data[field].size() <= maxLen);
-      }
-
-      function invNullableTimestamp(field) {
-        return !(field in request.resource.data) ||
-               request.resource.data[field] == null ||
-               request.resource.data[field] is timestamp;
       }
 
       // "YYYY-MM-DD" o null (hay PDFs sin fecha de vencimiento legible).
@@ -373,23 +417,26 @@ service cloud.firestore {
                 request.resource.data.vencimiento.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'));
       }
 
+      // Sólo tipos. Que un folio en revisión conserve el resultado de jsQR se
+      // exige al crearlo (invIsValidNew): las actualizaciones no pueden tocar
+      // esos campos ni llevar un folio a revisión.
       function invValidDecodeMetadata() {
         return (!('decodeError' in request.resource.data) ||
                 request.resource.data.decodeError is bool) &&
                (!('decodedPayload' in request.resource.data) ||
                 request.resource.data.decodedPayload == null ||
                 (request.resource.data.decodedPayload is string &&
-                 request.resource.data.decodedPayload.size() <= 2048)) &&
-               // Un folio bloqueado para revisión siempre conserva el
-               // resultado de jsQR (null si no hubo decodificación).
-               (request.resource.data.status != 'revision_requerida' ||
-                (request.resource.data.keys()
-                   .hasAll(['decodeError', 'decodedPayload']) &&
-                 request.resource.data.decodeError == true));
+                 request.resource.data.decodedPayload.size() <= 2048));
       }
 
-      // Validador completo compartido por CREATE y UPDATE: evita convertir un
-      // documento válido en uno corrupto mediante una actualización parcial.
+      // Lo que vale para TODO documento, al crearlo y en cada cambio: campos
+      // permitidos, folio == ID, monto y estado. El resto de campos se valida
+      // donde se escribe: al importar (invCamposDeImportacion) o en la
+      // transición que los cambia (asignar, devolver, aprobar). Ninguna
+      // transición puede tocar los demás (affectedKeys().hasOnly), así que un
+      // documento válido no se puede corromper con una actualización parcial.
+      // Así la regla de actualización cabe con holgura en el límite de 1000
+      // expresiones también cuando se rechaza (ver tests/verify-reglas-margen).
       function invIsValidDocument() {
         return invHasOnlyAllowedFields() &&
                request.resource.data.keys().hasAll(
@@ -398,40 +445,77 @@ service cloud.firestore {
                // El ID del documento ES el folio: sin esto se podrían crear
                // duplicados del mismo vale físico con IDs distintos.
                request.resource.data.folio == folio &&
-               request.resource.data.folio is string &&
-               request.resource.data.folio.size() >= 1 &&
-               request.resource.data.folio.size() <= 16 &&
-               request.resource.data.folio.matches('^[0-9]+$') &&
+               folio.matches('^[0-9]{1,16}$') &&
                (request.resource.data.monto in [200, 300, 500, 1000]) &&
                (request.resource.data.status in
                  ['disponible', 'revision_requerida', 'asignado',
-                  'canjeado', 'vencido']) &&
-               invValidVencimiento() &&
-               invValidDecodeMetadata() &&
-               // Imagen del QR: ~6KB por vale; el tope evita payloads gigantes.
-               request.resource.data.qrImageBase64 is string &&
+                  'canjeado', 'vencido']);
+      }
+
+      // Imagen del QR: ~6KB por vale; el tope evita payloads gigantes.
+      function invImagenValida() {
+        return request.resource.data.qrImageBase64 is string &&
                request.resource.data.qrImageBase64.size() >= 1 &&
-               request.resource.data.qrImageBase64.size() <= 80000 &&
-               invNullableString('asignadoA', 100) &&
-               invNullableTimestamp('asignadoEn') &&
-               invNullableString('batchId', 64) &&
-               invNullableString('devueltoPorVale', 64) &&
-               invNullableString('asignadoValeId', 64) &&
+               request.resource.data.qrImageBase64.size() <= 80000;
+      }
+
+      // Campos que se fijan al importar y que después ninguna transición
+      // puede cambiar (salvo la imagen al aprobar con una lectura nueva, que
+      // se vuelve a validar allí).
+      function invCamposDeImportacion() {
+        return invValidVencimiento() &&
+               invValidDecodeMetadata() &&
+               invImagenValida() &&
                request.resource.data.importadoEn is timestamp &&
                request.resource.data.importadoPor is string &&
                request.resource.data.importadoPor.size() >= 1 &&
                request.resource.data.importadoPor.size() <= 100;
       }
 
+      // Registro global del código: después del lote, codigos/{huella} es de
+      // ESTE espacio y de ESTE folio. Como los registros no se modifican ni se
+      // borran, un código que ya está en otro folio o en el otro espacio hace
+      // fallar el lote entero.
+      function invCodigoRegistrado(huella) {
+        let c = getAfter(/databases/$(database)/documents/codigos/$(huella)).data;
+        return c.espacio == 'spectro' && c.folio == folio;
+      }
+
+      // Registro global del folio: folios/{canónico} apunta a este folio con
+      // este mismo código. Si ya era de otro QR, el folio no entra disponible.
+      function invFolioRegistrado(d) {
+        let r = getAfter(/databases/$(database)/documents/folios/$(d.folioCanonico)).data;
+        return r.espacio == 'spectro' && r.folio == folio && r.huella == d.huella;
+      }
+
+      // Importación con el QR leído y validado. Disponible sólo si el folio
+      // canónico queda registrado con este código; si no (mismo folio con
+      // otro QR), entra en revisión. Que la huella sea la del contenido lo
+      // exige codigos/{huella}, sin el cual este folio no se puede crear.
+      function invImportacionLeida(d) {
+        return !('decodeError' in d) &&
+               !('decodedPayload' in d) &&
+               d.huella is string &&
+               invCodigoRegistrado(d.huella) &&
+               ((d.status == 'disponible' && !('motivoRevision' in d) && invFolioRegistrado(d)) ||
+                (d.status == 'revision_requerida' && d.motivoRevision == 'folio-repetido'));
+      }
+
+      // QR ilegible (o sin el folio): entra bloqueado, sin huella ni registro,
+      // y conserva lo que devolvió jsQR. No se puede aprobar hasta corregirlo.
+      function invImportacionIlegible(d) {
+        return d.status == 'revision_requerida' &&
+               d.motivoRevision == 'qr-ilegible' &&
+               d.keys().hasAll(['decodeError', 'decodedPayload']) &&
+               d.decodeError == true &&
+               !('huella' in d) &&
+               !('qrContenido' in d);
+      }
+
       function invIsValidNew() {
         return invIsValidDocument() &&
-               (request.resource.data.status in
-                 ['disponible', 'revision_requerida']) &&
-               ((request.resource.data.status == 'disponible' &&
-                 !('decodeError' in request.resource.data) &&
-                 !('decodedPayload' in request.resource.data)) ||
-                (request.resource.data.status == 'revision_requerida' &&
-                 request.resource.data.decodeError == true)) &&
+               invCamposDeImportacion() &&
+               importacionAbierta('spectro') &&
                request.resource.data.asignadoA == null &&
                request.resource.data.asignadoEn == null &&
                request.resource.data.batchId == null &&
@@ -441,17 +525,35 @@ service cloud.firestore {
                !('aprobadoPor' in request.resource.data) &&
                !('aprobadoPorUid' in request.resource.data) &&
                autoria('importadoPor', 'importadoPorUid') &&
-               request.resource.data.importadoEn == request.time;
+               request.resource.data.importadoEn == request.time &&
+               folioCanonicoValido(request.resource.data) &&
+               (invImportacionLeida(request.resource.data) ||
+                invImportacionIlegible(request.resource.data));
       }
 
-      // Aprobación manual: sólo desbloquea el status y deja constancia de quién
+      // Aprobación manual: desbloquea el status y deja constancia de quién
       // aprobó. decodeError y el payload permanecen inmutables como evidencia.
+      // F2 (D6): un folio en revisión sólo se aprueba con una lectura VÁLIDA
+      // de su QR, registrada a su nombre en codigos/{huella}:
+      //  · si ya la tenía (mismo folio con otro QR), se aprueba tal cual;
+      //  · si no (QR ilegible, o folio anterior a F2), la aprobación aporta la
+      //    lectura nueva —contenido, huella e imagen de esa lectura— y crea el
+      //    registro del código en el mismo lote, cuyas reglas recalculan la
+      //    huella. Es la «corrección segura»: no hay otra forma de añadirla.
       function invIsApproval() {
-        return resource.data.status == 'revision_requerida' &&
-               request.resource.data.status == 'disponible' &&
+        return request.resource.data.status == 'disponible' &&
+               resource.data.status == 'revision_requerida' &&
                request.resource.data.diff(resource.data).affectedKeys()
-                 .hasOnly(['status', 'aprobadoPor', 'aprobadoPorUid']) &&
-               autoria('aprobadoPor', 'aprobadoPorUid');
+                 .hasOnly(['status', 'aprobadoPor', 'aprobadoPorUid',
+                           'huella', 'qrContenido', 'folioCanonico', 'qrImageBase64']) &&
+               (resource.data.get('huella', null) == null ||
+                request.resource.data.diff(resource.data).affectedKeys()
+                  .hasOnly(['status', 'aprobadoPor', 'aprobadoPorUid'])) &&
+               autoria('aprobadoPor', 'aprobadoPorUid') &&
+               request.resource.data.huella is string &&
+               invImagenValida() &&
+               folioCanonicoValido(request.resource.data) &&
+               invCodigoRegistrado(request.resource.data.huella);
       }
 
       // El vale debe CREARSE en este lote, no ser un registro previo ni una
@@ -470,8 +572,8 @@ service cloud.firestore {
 
       // Asignación normal desde el pool disponible, ligada al ID exacto.
       function invIsAssignment() {
-        return resource.data.status == 'disponible' &&
-               request.resource.data.status == 'asignado' &&
+        return request.resource.data.status == 'asignado' &&
+               resource.data.status == 'disponible' &&
                request.resource.data.diff(resource.data).affectedKeys()
                  .hasOnly(['status', 'asignadoA', 'asignadoEn', 'batchId', 'asignadoValeId']) &&
                request.resource.data.asignadoA is string &&
@@ -519,8 +621,8 @@ service cloud.firestore {
       // devolución suelta, o desde un vale viejo cuyo folio ya se reasignó,
       // se rechaza.
       function invIsReturn() {
-        return resource.data.status == 'asignado' &&
-               request.resource.data.status == 'disponible' &&
+        return request.resource.data.status == 'disponible' &&
+               resource.data.status == 'asignado' &&
                request.resource.data.diff(resource.data).affectedKeys()
                  .hasOnly(['status', 'asignadoA', 'asignadoEn', 'batchId',
                            'devueltoPorVale', 'asignadoValeId']) &&
@@ -534,10 +636,14 @@ service cloud.firestore {
       }
 
       // UPDATE: los datos físicos y el resultado de jsQR son inmutables; sólo
-      // se aceptan las tres transiciones usadas por la aplicación.
+      // se aceptan las transiciones usadas por la aplicación. Cada transición
+      // empieza por una condición SÓLO de la petición (el estado al que va):
+      // si una lectura de `resource` da error, el motor sigue evaluando todas
+      // las ramas, y sin ese primer corte el rechazo de un carrito de 20
+      // llegaba al límite de 1000 expresiones.
       function invIsValidUpdate() {
         return invIsValidDocument() &&
-               (invIsApproval() || invIsAssignment() || invIsReturn());
+               (invIsAssignment() || invIsReturn() || invIsApproval());
       }
 
       // Los QR tienen valor económico: sólo los operadores los leen.
@@ -551,6 +657,490 @@ service cloud.firestore {
 
       // Un vale físico importado no se borra: se marca 'canjeado' o 'vencido'.
       allow delete: if false;
+    }
+    // ===== FIN ESPACIO spectro =====
+
+    // ===== ESPACIO personal (GENERADO desde spectro: no editar a mano) =====
+    // --------- Colección de vales ---------
+    match /espacios/personal/vales/{valeId} {
+
+      function nuevaAsignacionCorresponde(valeId) {
+        let inv = getAfter(/databases/$(database)/documents/espacios/personal/inventario/$(request.resource.data.folio)).data;
+        return inv.status == 'asignado' &&
+               inv.asignadoValeId == valeId &&
+               inv.batchId == request.resource.data.batchId &&
+               inv.monto == request.resource.data.monto &&
+               inv.asignadoEn == request.time;
+      }
+
+      // Toda alta usa el esquema nuevo y un folio real. Las excepciones legacy
+      // sólo consultan resource en UPDATE: omitir esquema/folio no abre un alta.
+      function isValidNewVale(valeId) {
+        return hasOnlyAllowedFields() &&
+               hasValidCommonFields() &&
+               valeId.matches('^[A-Za-z0-9_-]{1,64}$') &&
+               request.resource.data.esquema == 2 &&
+               request.resource.data.monto in [200, 300, 500, 1000] &&
+               request.resource.data.folio is string &&
+               isValidString('batchId', 1, 64) &&
+               request.resource.data.anulado == false &&
+               !('anuladoEn' in request.resource.data) &&
+               !('anuladoPor' in request.resource.data) &&
+               !('anuladoPorUid' in request.resource.data) &&
+               autoria('registradoPor', 'registradoPorUid') &&
+               request.resource.data.fechaVale is timestamp &&
+               request.resource.data.createdAt is timestamp &&
+               request.resource.data.createdAt == request.time &&
+               nuevaAsignacionCorresponde(valeId);
+      }
+
+      function devolucionExacta(valeId) {
+        let antes = get(/databases/$(database)/documents/espacios/personal/inventario/$(resource.data.folio)).data;
+        let despues = getAfter(/databases/$(database)/documents/espacios/personal/inventario/$(resource.data.folio)).data;
+        return antes.status == 'asignado' &&
+               antes.get('asignadoValeId', null) == valeId &&
+               antes.batchId == resource.data.batchId &&
+               despues.status == 'disponible' &&
+               despues.asignadoValeId == null &&
+               despues.devueltoPorVale == valeId;
+      }
+
+      // Histórico CON folio (anterior a `esquema`): se puede anular y devolver
+      // su folio sólo si el vínculo se demuestra con lo que sí guardaba la
+      // versión anterior. TODAS las condiciones:
+      //   · vale sin 'esquema', con folio string y batchId string no vacío;
+      //   · inventario ANTES: 'asignado', mismo batchId, mismo monto y SIN
+      //     asignadoValeId (si lo tiene, el folio es de un vale nuevo, no de éste);
+      //   · inventario DESPUÉS (mismo lote): 'disponible', batchId y
+      //     asignadoValeId null, devueltoPorVale == ID de este vale.
+      // El orden importa: las guardas van antes de construir la ruta del folio.
+      function devolucionHistorica(valeId) {
+        return !('esquema' in resource.data) &&
+               resource.data.get('folio', null) is string &&
+               resource.data.get('batchId', null) is string &&
+               resource.data.batchId.size() > 0 &&
+               devolucionHistoricaInventario(valeId);
+      }
+
+      function devolucionHistoricaInventario(valeId) {
+        let antes = get(/databases/$(database)/documents/espacios/personal/inventario/$(resource.data.folio)).data;
+        let despues = getAfter(/databases/$(database)/documents/espacios/personal/inventario/$(resource.data.folio)).data;
+        return antes.status == 'asignado' &&
+               antes.get('batchId', null) == resource.data.batchId &&
+               antes.monto == resource.data.monto &&
+               antes.get('asignadoValeId', null) == null &&
+               despues.status == 'disponible' &&
+               despues.get('batchId', null) == null &&
+               despues.get('asignadoValeId', null) == null &&
+               despues.get('devueltoPorVale', null) == valeId;
+      }
+
+      function isValidValeAnnulment(valeId) {
+        return isValidUpdatedVale() &&
+               // Un vale se anula UNA sola vez. Sin esto, un dispositivo con la
+               // lista desactualizada podía "volver a anular" un vale ya anulado
+               // y, de paso, devolver al inventario un folio que para entonces
+               // ya pertenecía a otro vale (folio duplicado).
+               resource.data.get('anulado', false) != true &&
+               request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['anulado', 'anuladoEn', 'anuladoPor', 'anuladoPorUid']) &&
+               autoria('anuladoPor', 'anuladoPorUid') &&
+               request.resource.data.anulado == true &&
+               request.resource.data.anuladoEn is timestamp &&
+               request.resource.data.anuladoEn == request.time &&
+               // Tres rutas, y ninguna más:
+               //  1. histórico que nunca tuvo folio: se anula sin inventario;
+               //  2. esquema 2: devolución por ID exacto del vale;
+               //  3. histórico con folio: devolución demostrable por lote y monto
+               //     (devolucionHistorica). Si no se demuestra, requiere revisión.
+               ((!('esquema' in resource.data) && !('folio' in resource.data)) ||
+                (resource.data.get('esquema', null) == 2 && devolucionExacta(valeId)) ||
+                devolucionHistorica(valeId));
+      }
+
+      // esOperador() va primero: sin cuenta autorizada no se evalúa (ni se
+      // cobra) ninguna lectura de documentos de las validaciones.
+      allow read: if esOperador();
+
+      allow create: if esOperador() && isValidNewVale(valeId);
+      // El borrado suave (anular) es un 'update'; tolera documentos antiguos.
+      allow update: if esOperador() && isValidValeAnnulment(valeId);
+
+      // Sin borrado físico: se usa borrado suave (anulado = true).
+      allow delete: if false;
+    }
+
+    // --------- Inventario de vales físicos de Combusa ---------
+    // Mismo modelo que 'vales': sólo operadores, y validado por FORMA.
+    // Lo que estas reglas además garantizan:
+    //   · un folio no se puede reimportar ni reescribir (los datos del vale
+    //     físico son inmutables una vez importados);
+    //   · una actualización sólo puede tocar los campos de asignación, así que
+    //     nadie puede "reciclar" un folio cambiándole el monto o el QR;
+    //   · (F2) cada folio nuevo deja su código en el registro global, y un
+    //     código ya registrado en cualquier espacio no se vuelve a importar.
+    match /espacios/personal/inventario/{folio} {
+
+      function invHasOnlyAllowedFields() {
+        return request.resource.data.keys().hasOnly(
+          ['folio', 'monto', 'status', 'vencimiento', 'qrImageBase64',
+           'decodeError', 'decodedPayload', 'asignadoA', 'asignadoEn',
+           'batchId', 'importadoEn', 'importadoPor', 'devueltoPorVale', 'asignadoValeId',
+           'importadoPorUid', 'aprobadoPor', 'aprobadoPorUid',
+           'folioCanonico', 'qrContenido', 'huella', 'motivoRevision']
+        );
+      }
+
+      // "YYYY-MM-DD" o null (hay PDFs sin fecha de vencimiento legible).
+      function invValidVencimiento() {
+        return !('vencimiento' in request.resource.data) ||
+               request.resource.data.vencimiento == null ||
+               (request.resource.data.vencimiento is string &&
+                request.resource.data.vencimiento.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'));
+      }
+
+      // Sólo tipos. Que un folio en revisión conserve el resultado de jsQR se
+      // exige al crearlo (invIsValidNew): las actualizaciones no pueden tocar
+      // esos campos ni llevar un folio a revisión.
+      function invValidDecodeMetadata() {
+        return (!('decodeError' in request.resource.data) ||
+                request.resource.data.decodeError is bool) &&
+               (!('decodedPayload' in request.resource.data) ||
+                request.resource.data.decodedPayload == null ||
+                (request.resource.data.decodedPayload is string &&
+                 request.resource.data.decodedPayload.size() <= 2048));
+      }
+
+      // Lo que vale para TODO documento, al crearlo y en cada cambio: campos
+      // permitidos, folio == ID, monto y estado. El resto de campos se valida
+      // donde se escribe: al importar (invCamposDeImportacion) o en la
+      // transición que los cambia (asignar, devolver, aprobar). Ninguna
+      // transición puede tocar los demás (affectedKeys().hasOnly), así que un
+      // documento válido no se puede corromper con una actualización parcial.
+      // Así la regla de actualización cabe con holgura en el límite de 1000
+      // expresiones también cuando se rechaza (ver tests/verify-reglas-margen).
+      function invIsValidDocument() {
+        return invHasOnlyAllowedFields() &&
+               request.resource.data.keys().hasAll(
+                 ['folio', 'monto', 'status', 'qrImageBase64',
+                  'importadoEn', 'importadoPor']) &&
+               // El ID del documento ES el folio: sin esto se podrían crear
+               // duplicados del mismo vale físico con IDs distintos.
+               request.resource.data.folio == folio &&
+               folio.matches('^[0-9]{1,16}$') &&
+               (request.resource.data.monto in [200, 300, 500, 1000]) &&
+               (request.resource.data.status in
+                 ['disponible', 'revision_requerida', 'asignado',
+                  'canjeado', 'vencido']);
+      }
+
+      // Imagen del QR: ~6KB por vale; el tope evita payloads gigantes.
+      function invImagenValida() {
+        return request.resource.data.qrImageBase64 is string &&
+               request.resource.data.qrImageBase64.size() >= 1 &&
+               request.resource.data.qrImageBase64.size() <= 80000;
+      }
+
+      // Campos que se fijan al importar y que después ninguna transición
+      // puede cambiar (salvo la imagen al aprobar con una lectura nueva, que
+      // se vuelve a validar allí).
+      function invCamposDeImportacion() {
+        return invValidVencimiento() &&
+               invValidDecodeMetadata() &&
+               invImagenValida() &&
+               request.resource.data.importadoEn is timestamp &&
+               request.resource.data.importadoPor is string &&
+               request.resource.data.importadoPor.size() >= 1 &&
+               request.resource.data.importadoPor.size() <= 100;
+      }
+
+      // Registro global del código: después del lote, codigos/{huella} es de
+      // ESTE espacio y de ESTE folio. Como los registros no se modifican ni se
+      // borran, un código que ya está en otro folio o en el otro espacio hace
+      // fallar el lote entero.
+      function invCodigoRegistrado(huella) {
+        let c = getAfter(/databases/$(database)/documents/codigos/$(huella)).data;
+        return c.espacio == 'personal' && c.folio == folio;
+      }
+
+      // Registro global del folio: folios/{canónico} apunta a este folio con
+      // este mismo código. Si ya era de otro QR, el folio no entra disponible.
+      function invFolioRegistrado(d) {
+        let r = getAfter(/databases/$(database)/documents/folios/$(d.folioCanonico)).data;
+        return r.espacio == 'personal' && r.folio == folio && r.huella == d.huella;
+      }
+
+      // Importación con el QR leído y validado. Disponible sólo si el folio
+      // canónico queda registrado con este código; si no (mismo folio con
+      // otro QR), entra en revisión. Que la huella sea la del contenido lo
+      // exige codigos/{huella}, sin el cual este folio no se puede crear.
+      function invImportacionLeida(d) {
+        return !('decodeError' in d) &&
+               !('decodedPayload' in d) &&
+               d.huella is string &&
+               invCodigoRegistrado(d.huella) &&
+               ((d.status == 'disponible' && !('motivoRevision' in d) && invFolioRegistrado(d)) ||
+                (d.status == 'revision_requerida' && d.motivoRevision == 'folio-repetido'));
+      }
+
+      // QR ilegible (o sin el folio): entra bloqueado, sin huella ni registro,
+      // y conserva lo que devolvió jsQR. No se puede aprobar hasta corregirlo.
+      function invImportacionIlegible(d) {
+        return d.status == 'revision_requerida' &&
+               d.motivoRevision == 'qr-ilegible' &&
+               d.keys().hasAll(['decodeError', 'decodedPayload']) &&
+               d.decodeError == true &&
+               !('huella' in d) &&
+               !('qrContenido' in d);
+      }
+
+      function invIsValidNew() {
+        return invIsValidDocument() &&
+               invCamposDeImportacion() &&
+               importacionAbierta('personal') &&
+               request.resource.data.asignadoA == null &&
+               request.resource.data.asignadoEn == null &&
+               request.resource.data.batchId == null &&
+               // Un folio recién importado nunca ha sido devuelto.
+               !('devueltoPorVale' in request.resource.data) &&
+               request.resource.data.get('asignadoValeId', null) == null &&
+               !('aprobadoPor' in request.resource.data) &&
+               !('aprobadoPorUid' in request.resource.data) &&
+               autoria('importadoPor', 'importadoPorUid') &&
+               request.resource.data.importadoEn == request.time &&
+               folioCanonicoValido(request.resource.data) &&
+               (invImportacionLeida(request.resource.data) ||
+                invImportacionIlegible(request.resource.data));
+      }
+
+      // Aprobación manual: desbloquea el status y deja constancia de quién
+      // aprobó. decodeError y el payload permanecen inmutables como evidencia.
+      // F2 (D6): un folio en revisión sólo se aprueba con una lectura VÁLIDA
+      // de su QR, registrada a su nombre en codigos/{huella}:
+      //  · si ya la tenía (mismo folio con otro QR), se aprueba tal cual;
+      //  · si no (QR ilegible, o folio anterior a F2), la aprobación aporta la
+      //    lectura nueva —contenido, huella e imagen de esa lectura— y crea el
+      //    registro del código en el mismo lote, cuyas reglas recalculan la
+      //    huella. Es la «corrección segura»: no hay otra forma de añadirla.
+      function invIsApproval() {
+        return request.resource.data.status == 'disponible' &&
+               resource.data.status == 'revision_requerida' &&
+               request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['status', 'aprobadoPor', 'aprobadoPorUid',
+                           'huella', 'qrContenido', 'folioCanonico', 'qrImageBase64']) &&
+               (resource.data.get('huella', null) == null ||
+                request.resource.data.diff(resource.data).affectedKeys()
+                  .hasOnly(['status', 'aprobadoPor', 'aprobadoPorUid'])) &&
+               autoria('aprobadoPor', 'aprobadoPorUid') &&
+               request.resource.data.huella is string &&
+               invImagenValida() &&
+               folioCanonicoValido(request.resource.data) &&
+               invCodigoRegistrado(request.resource.data.huella);
+      }
+
+      // El vale debe CREARSE en este lote, no ser un registro previo ni una
+      // copia. getAfter consulta documentos del lote; exists comprueba antes.
+      // No añadir lecturas externas por folio sin volver a probar MAX_VALES=20.
+      function invValeNuevoCorresponde(valeId) {
+        let despues = getAfter(/databases/$(database)/documents/espacios/personal/vales/$(valeId)).data;
+        return !exists(/databases/$(database)/documents/espacios/personal/vales/$(valeId)) &&
+               despues.esquema == 2 &&
+               despues.createdAt == request.time &&
+               despues.anulado == false &&
+               despues.folio == folio &&
+               despues.batchId == request.resource.data.batchId &&
+               despues.monto == resource.data.monto;
+      }
+
+      // Asignación normal desde el pool disponible, ligada al ID exacto.
+      function invIsAssignment() {
+        return request.resource.data.status == 'asignado' &&
+               resource.data.status == 'disponible' &&
+               request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['status', 'asignadoA', 'asignadoEn', 'batchId', 'asignadoValeId']) &&
+               request.resource.data.asignadoA is string &&
+               request.resource.data.asignadoA.size() >= 1 &&
+               request.resource.data.asignadoA.size() <= 100 &&
+               request.resource.data.asignadoEn is timestamp &&
+               request.resource.data.asignadoEn == request.time &&
+               request.resource.data.batchId is string &&
+               request.resource.data.batchId.size() >= 1 &&
+               request.resource.data.batchId.size() <= 64 &&
+               request.resource.data.asignadoValeId is string &&
+               request.resource.data.asignadoValeId.matches('^[A-Za-z0-9_-]{1,64}$') &&
+               invValeNuevoCorresponde(request.resource.data.asignadoValeId);
+      }
+
+      // La devolución tiene que corresponder a la asignación VIGENTE. El vale
+      // `valeId` debe, en este mismo lote, pasar de activo a anulado; y ser el
+      // dueño actual del folio: ID exacto, además de folio y lote. Si el vale
+      // no existe, .data falla y la regla deniega.
+      //
+      // Dos formas de demostrar que el vale es el dueño:
+      //  · esquema 2: asignadoValeId == ID del vale (sin cambios);
+      //  · histórico (vale sin 'esquema'): el folio no tiene asignadoValeId y
+      //    coinciden folio, batchId (string no vacío) y monto. Es la misma
+      //    condición que comprueba devolucionHistorica() del lado del vale.
+      function invDevolucionCorresponde(valeId) {
+        let antes = get(/databases/$(database)/documents/espacios/personal/vales/$(valeId)).data;
+        let despues = getAfter(/databases/$(database)/documents/espacios/personal/vales/$(valeId)).data;
+        return antes.get('anulado', false) != true &&
+               despues.get('anulado', false) == true &&
+               antes.get('folio', null) == folio &&
+               antes.get('batchId', null) != null &&
+               antes.get('batchId', null) == resource.data.batchId &&
+               ((resource.data.get('asignadoValeId', null) == valeId &&
+                 antes.get('esquema', null) == 2) ||
+                (resource.data.get('asignadoValeId', null) == null &&
+                 !('esquema' in antes) &&
+                 antes.batchId is string &&
+                 antes.batchId.size() > 0 &&
+                 antes.get('monto', null) == resource.data.monto));
+      }
+
+      // Al anular un registro, el vale asignado vuelve al inventario. Sólo
+      // dentro del lote que anula al vale dueño de la asignación vigente: una
+      // devolución suelta, o desde un vale viejo cuyo folio ya se reasignó,
+      // se rechaza.
+      function invIsReturn() {
+        return request.resource.data.status == 'disponible' &&
+               resource.data.status == 'asignado' &&
+               request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['status', 'asignadoA', 'asignadoEn', 'batchId',
+                           'devueltoPorVale', 'asignadoValeId']) &&
+               request.resource.data.asignadoA == null &&
+               request.resource.data.asignadoEn == null &&
+               request.resource.data.batchId == null &&
+               request.resource.data.asignadoValeId == null &&
+               request.resource.data.devueltoPorVale is string &&
+               request.resource.data.devueltoPorVale.matches('^[A-Za-z0-9_-]{1,64}$') &&
+               invDevolucionCorresponde(request.resource.data.devueltoPorVale);
+      }
+
+      // UPDATE: los datos físicos y el resultado de jsQR son inmutables; sólo
+      // se aceptan las transiciones usadas por la aplicación. Cada transición
+      // empieza por una condición SÓLO de la petición (el estado al que va):
+      // si una lectura de `resource` da error, el motor sigue evaluando todas
+      // las ramas, y sin ese primer corte el rechazo de un carrito de 20
+      // llegaba al límite de 1000 expresiones.
+      function invIsValidUpdate() {
+        return invIsValidDocument() &&
+               (invIsAssignment() || invIsReturn() || invIsApproval());
+      }
+
+      // Los QR tienen valor económico: sólo los operadores los leen.
+      allow read: if esOperador();
+
+      // 'create' sólo aplica si el documento NO existe: reimportar el mismo
+      // folio es un 'update', que invIsValidUpdate() rechaza al cambiar campos
+      // congelados.
+      allow create: if esOperador() && invIsValidNew();
+      allow update: if esOperador() && invIsValidUpdate();
+
+      // Un vale físico importado no se borra: se marca 'canjeado' o 'vencido'.
+      allow delete: if false;
+    }
+    // ===== FIN ESPACIO personal =====
+
+    // --------- Catálogo de beneficiarios de Personal ---------
+    // ID = nombre normalizado (minúsculas, sin acentos, con guiones): «Ana» y
+    // «ana » son el mismo ID y la segunda alta se rechaza. La categoría se
+    // elige al crear y no cambia. Para retirar a alguien se oculta (activo);
+    // no se borra.
+    match /espacios/personal/beneficiarios/{id} {
+      function benNuevo(id) {
+        let d = request.resource.data;
+        return id.matches('[a-z0-9]+(-[a-z0-9]+)*') &&
+               id.size() <= 60 &&
+               d.keys().hasOnly(['nombre', 'categoria', 'activo', 'creadoEn', 'creadoPor', 'creadoPorUid']) &&
+               d.nombre is string &&
+               d.nombre.size() >= 2 &&
+               d.nombre.size() <= 60 &&
+               d.nombre == d.nombre.trim() &&
+               d.categoria in ['Empleado', 'Familia', 'Socio'] &&
+               d.activo == true &&
+               d.creadoEn == request.time &&
+               autoria('creadoPor', 'creadoPorUid');
+      }
+
+      function benCambioActivo() {
+        let d = request.resource.data;
+        return d.diff(resource.data).affectedKeys()
+                 .hasOnly(['activo', 'actualizadoEn', 'actualizadoPor', 'actualizadoPorUid']) &&
+               d.activo is bool &&
+               d.actualizadoEn == request.time &&
+               autoria('actualizadoPor', 'actualizadoPorUid');
+      }
+
+      allow read: if esOperador();
+      allow create: if esOperador() && benNuevo(id);
+      allow update: if esOperador() && benCambioActivo();
+      allow delete: if false;
+    }
+
+    // --------- Registro global de códigos (huella del QR) ---------
+    // Sólo se crea en el MISMO lote que el folio que lo lleva (importación o
+    // corrección): el folio, después del lote, tiene esta huella —que las
+    // reglas recalculan sobre su qrContenido— y antes no la tenía. Nunca se
+    // modifica ni se borra.
+    match /codigos/{huella} {
+      function invPareja(ruta, huella, folio) {
+        let inv = getAfter(ruta).data;
+        return inv.get('huella', null) == huella &&
+               qrContenidoValido(inv, folio) &&
+               (!exists(ruta) || get(ruta).data.get('huella', null) == null);
+      }
+
+      function codigoNuevo(huella) {
+        let d = request.resource.data;
+        return huella.matches('[0-9a-f]{64}') &&
+               d.keys().hasOnly(['espacio', 'folio', 'creadoEn', 'creadoPor', 'creadoPorUid']) &&
+               d.folio is string &&
+               d.folio.matches('[0-9]{1,16}') &&
+               d.creadoEn == request.time &&
+               autoria('creadoPor', 'creadoPorUid') &&
+               ((d.espacio == 'spectro' &&
+                 invPareja(/databases/$(database)/documents/inventario/$(d.folio), huella, d.folio)) ||
+                (d.espacio == 'personal' &&
+                 invPareja(/databases/$(database)/documents/espacios/personal/inventario/$(d.folio), huella, d.folio)));
+      }
+
+      allow read: if esOperador();
+      allow create: if esOperador() && codigoNuevo(huella);
+      allow update, delete: if false;
+    }
+
+    // --------- Registro global de folios (folio sin ceros a la izquierda) ---------
+    // El primer código que entra con un folio se queda con él. Otro QR con el
+    // mismo folio (en cualquier espacio) entra en revisión.
+    match /folios/{canon} {
+      function folioNuevo(canon) {
+        let d = request.resource.data;
+        return canon.matches('0|[1-9][0-9]{0,15}') &&
+               d.keys().hasOnly(['espacio', 'folio', 'huella', 'creadoEn', 'creadoPor', 'creadoPorUid']) &&
+               d.folio is string &&
+               d.folio.size() <= 16 &&
+               d.folio.matches('0*' + canon) &&
+               d.huella is string &&
+               d.huella.matches('[0-9a-f]{64}') &&
+               d.creadoEn == request.time &&
+               autoria('creadoPor', 'creadoPorUid') &&
+               ((d.espacio == 'spectro' &&
+                 getAfter(/databases/$(database)/documents/inventario/$(d.folio)).data.get('huella', null) == d.huella) ||
+                (d.espacio == 'personal' &&
+                 getAfter(/databases/$(database)/documents/espacios/personal/inventario/$(d.folio)).data.get('huella', null) == d.huella));
+      }
+
+      allow read: if esOperador();
+      allow create: if esOperador() && folioNuevo(canon);
+      allow update, delete: if false;
+    }
+
+    // Estado del registro inicial de los códigos anteriores a F2. Sólo lo
+    // escribe la herramienta de registro (con credenciales de administración).
+    match /control/registroGlobal {
+      allow read: if esOperador();
+      allow write: if false;
     }
 
     // Todo lo demás: denegado por defecto.

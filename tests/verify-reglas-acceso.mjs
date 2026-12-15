@@ -1,5 +1,5 @@
 // ============================================================================
-//  firestore.rules (F1): QUIÉN puede leer y escribir  —  contra el EMULADOR
+//  firestore.rules (F1/F2): QUIÉN puede leer y escribir  —  contra el EMULADOR
 // ============================================================================
 //      FIRESTORE_EMULATOR_HOST=127.0.0.1:8089 node tests/verify-reglas-acceso.mjs
 //
@@ -23,6 +23,7 @@
 // ============================================================================
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { createHash } from "node:crypto";
 import {
   OP1, OP2, AJENO, cabeceraDe, cargarReglas, operadoresDe, reglasConOperadores, reglasDePrueba,
 } from "./apoyo/identidad.mjs";
@@ -138,15 +139,45 @@ function wDevolver(p, folio, valeId) {
     currentDocument: { exists: true },
   };
 }
-function wImportar(p, folio, autor) {
-  const datos = { ...folioDoc(folio), ...autor };
-  delete datos.importadoEn; // lo pone el servidor (serverTimestamp)
+// F2: cada importación lleva la lectura del QR (contenido, huella SHA-256 y
+// folio canónico) y, en el MISMO commit, los registros globales codigos/ y
+// folios/, firmados por quien importa. `firma` permite firmar los registros
+// con la cuenta correcta y la importación con otra (casos de suplantación).
+const huellaDe = (s) => createHash("sha256").update(s, "utf8").digest("hex");
+const canonDe = (f) => f.replace(/^0+(?=[0-9])/, "");
+const qrDe = (folio) => `FICTICIO|${folio}|PRUEBA`;
+const lecturaDe = (folio, qr = qrDe(folio)) => ({ qrContenido: qr, huella: huellaDe(qr), folioCanonico: canonDe(folio) });
+const firmaDe = (q) => ({ creadoPor: q.nombre, creadoPorUid: q.uid });
+function wCodigo(p, folio, lectura, firma) {
   return {
-    update: { name: nombreDoc(p, "inventario", folio), fields: fields(datos) },
-    updateTransforms: [{ fieldPath: "importadoEn", ...AHORA }],
+    update: { name: nombreDoc(p, "codigos", lectura.huella), fields: fields({ espacio: "spectro", folio, ...firma }) },
+    updateTransforms: [{ fieldPath: "creadoEn", ...AHORA }],
     currentDocument: { exists: false },
   };
 }
+function wFolioGlobal(p, folio, lectura, firma) {
+  return {
+    update: { name: nombreDoc(p, "folios", lectura.folioCanonico), fields: fields({ espacio: "spectro", folio, huella: lectura.huella, ...firma }) },
+    updateTransforms: [{ fieldPath: "creadoEn", ...AHORA }],
+    currentDocument: { exists: false },
+  };
+}
+function wImportar(p, folio, autor, firma = { creadoPor: autor.importadoPor, creadoPorUid: autor.importadoPorUid }) {
+  const lectura = lecturaDe(folio);
+  const datos = { ...folioDoc(folio), ...lectura, ...autor };
+  delete datos.importadoEn; // lo pone el servidor (serverTimestamp)
+  return [
+    {
+      update: { name: nombreDoc(p, "inventario", folio), fields: fields(datos) },
+      updateTransforms: [{ fieldPath: "importadoEn", ...AHORA }],
+      currentDocument: { exists: false },
+    },
+    wCodigo(p, folio, lectura, firma),
+    wFolioGlobal(p, folio, lectura, firma),
+  ];
+}
+// Aprobación SIN lectura: sólo vale para un folio que ya tiene su código
+// registrado (D6). El cliente de F1 aprueba así.
 function wAprobar(p, folio, autor) {
   const datos = { status: "disponible", ...autor };
   return {
@@ -154,6 +185,21 @@ function wAprobar(p, folio, autor) {
     updateMask: { fieldPaths: Object.keys(datos) },
     currentDocument: { exists: true },
   };
+}
+// Aprobación CON lectura válida (corrección segura de un QR ilegible o de un
+// folio anterior a F2): aporta contenido, huella y folio canónico y registra
+// el código en el mismo commit.
+function wAprobarConLectura(p, folio, autor, firma = { creadoPor: autor.aprobadoPor, creadoPorUid: autor.aprobadoPorUid }) {
+  const lectura = lecturaDe(folio);
+  const datos = { status: "disponible", ...lectura, ...autor };
+  return [
+    {
+      update: { name: nombreDoc(p, "inventario", folio), fields: fields(datos) },
+      updateMask: { fieldPaths: Object.keys(datos) },
+      currentDocument: { exists: true },
+    },
+    wCodigo(p, folio, lectura, firma),
+  ];
 }
 const autorAlta = (q) => ({ registradoPor: q.nombre, registradoPorUid: q.uid });
 const autorAnula = (q) => ({ anuladoPor: q.nombre, anuladoPorUid: q.uid });
@@ -188,8 +234,8 @@ const OPERACIONES = {
   "listar inventario": async (h) => listar(P, "inventario", h),
   "registrar un vale": async (h, q) => commit(P, wAlta(P, "NUEVO", "100001", "lote-n", autorAlta(q)), h),
   "anular y devolver": async (h, q) => commit(P, [wAnular(P, "ACTIVO", autorAnula(q)), wDevolver(P, "100002", "ACTIVO")], h),
-  "importar un folio": async (h, q) => commit(P, [wImportar(P, "100003", autorImporta(q))], h),
-  "aprobar un folio en revisión": async (h, q) => commit(P, [wAprobar(P, "100004", autorAprueba(q))], h),
+  "importar un folio": async (h, q) => commit(P, wImportar(P, "100003", autorImporta(q)), h),
+  "aprobar un folio en revisión": async (h, q) => commit(P, wAprobarConLectura(P, "100004", autorAprueba(q)), h),
 };
 async function sembrarEscenario() {
   await sembrar(P, "vales", "H1", { nombre: "Persona Uno", categoria: "Empleado", monto: 200, registradoPor: "Histórico", fechaVale: new Date("2026-11-01T12:00:00Z"), anulado: false });
@@ -230,8 +276,10 @@ await prueba("lo escrito queda firmado con el UID y el nombre de la cuenta", asy
   const v = await leer(P, "vales", "NUEVO");
   assert.equal(v.registradoPorUid, OP2.uid);
   assert.equal(v.registradoPor, OP2.nombre);
-  assert.ok((await commit(P, [wAprobar(P, "100004", autorAprueba(OP1))], ID.op1)).ok);
+  assert.ok((await commit(P, wAprobarConLectura(P, "100004", autorAprueba(OP1)), ID.op1)).ok);
   assert.equal((await leer(P, "inventario", "100004")).aprobadoPorUid, OP1.uid);
+  assert.ok((await commit(P, wImportar(P, "100003", autorImporta(OP2)), ID.op2)).ok);
+  assert.equal((await leer(P, "codigos", huellaDe(qrDe("100003")))).creadoPorUid, OP2.uid);
 });
 
 // ---------------------------------------------------------------------------------
@@ -259,11 +307,13 @@ await prueba("no se puede registrar, anular, importar ni aprobar a nombre del ot
     ["anular con el UID del otro", () => commit(P, [wAnular(P, "ACTIVO", autorAnula(OP2)), wDevolver(P, "100002", "ACTIVO")], ID.op1)],
     ["anular sin autoría (cliente anterior)", () => commit(P, [wAnular(P, "ACTIVO", {}), wDevolver(P, "100002", "ACTIVO")], ID.op1)],
     ["anular cambiando registradoPorUid", () => commit(P, [wAnular(P, "ACTIVO", { ...autorAnula(OP1), registradoPorUid: OP1.uid }), wDevolver(P, "100002", "ACTIVO")], ID.op1)],
-    ["importar con el UID del otro", () => commit(P, [wImportar(P, "100003", autorImporta(OP2))], ID.op1)],
-    ["importar sin autoría", () => commit(P, [wImportar(P, "100003", { importadoPor: OP1.nombre })], ID.op1)],
-    ["importar ya aprobado", () => commit(P, [wImportar(P, "100003", { ...autorImporta(OP1), ...autorAprueba(OP1) })], ID.op1)],
-    ["aprobar sin autoría (cliente anterior)", () => commit(P, [wAprobar(P, "100004", {})], ID.op1)],
-    ["aprobar con otro nombre", () => commit(P, [wAprobar(P, "100004", { aprobadoPor: "Otro", aprobadoPorUid: OP1.uid })], ID.op1)],
+    ["importar con el UID del otro", () => commit(P, wImportar(P, "100003", autorImporta(OP2), firmaDe(OP1)), ID.op1)],
+    ["importar sin autoría", () => commit(P, wImportar(P, "100003", { importadoPor: OP1.nombre }, firmaDe(OP1)), ID.op1)],
+    ["importar ya aprobado", () => commit(P, wImportar(P, "100003", { ...autorImporta(OP1), ...autorAprueba(OP1) }), ID.op1)],
+    ["registro del código a nombre del otro", () => commit(P, wImportar(P, "100003", autorImporta(OP1), firmaDe(OP2)), ID.op1)],
+    ["aprobar sin autoría (cliente anterior)", () => commit(P, wAprobarConLectura(P, "100004", {}, firmaDe(OP1)), ID.op1)],
+    ["aprobar con otro nombre", () => commit(P, wAprobarConLectura(P, "100004", { aprobadoPor: "Otro", aprobadoPorUid: OP1.uid }, firmaDe(OP1)), ID.op1)],
+    ["aprobar un QR ilegible sin lectura (D6)", () => commit(P, [wAprobar(P, "100004", autorAprueba(OP1))], ID.op1)],
     ["cuenta sin nombre", () => commit(P, wAlta(P, "NUEVO", "100001", "lote-n", { registradoPor: OP1.nombre, registradoPorUid: OP1.uid }), ID.op1SinNombre)],
   ];
   for (const [que, fn] of casos) {
@@ -297,7 +347,10 @@ await prueba("esquema 2 anterior a F1 (sin registradoPorUid): se anula y devuelv
 await prueba("inventario importado antes de F1 (sin importadoPorUid): se asigna y se aprueba", async () => {
   await sembrarEscenario();
   assert.ok((await commit(P, wAlta(P, "NUEVO", "100001", "lote-n", autorAlta(OP1)), ID.op1)).ok);
-  assert.ok((await commit(P, [wAprobar(P, "100004", autorAprueba(OP2))], ID.op2)).ok);
+  // F2 (D6): el folio en revisión anterior a F2 no tiene huella; se aprueba
+  // aportando una lectura válida de su QR.
+  assert.ok((await commit(P, wAprobarConLectura(P, "100004", autorAprueba(OP2)), ID.op2)).ok);
+  assert.equal((await leer(P, "inventario", "100004")).huella, huellaDe(qrDe("100004")));
 });
 await prueba("integridad intacta con cuenta: un operador no devuelve un folio ajeno", async () => {
   await sembrarEscenario();
