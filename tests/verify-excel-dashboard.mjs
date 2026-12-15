@@ -182,6 +182,17 @@ ok("la marca de QA sólo aparece si se pide explícitamente", (() => {
    return /DATOS SINTÉTICOS — SOLO QA/.test(qa.getWorksheet("Dashboard").texto());
 })());
 
+ok("Spectro conserva su título y su autor", /SPECTRO \/ MOBIL — DASHBOARD DE VALES/.test(LIBRO.getWorksheet("Dashboard").texto()) && LIBRO.creator === "Spectro Networks — Vales");
+ok("Personal (F2): su título y su autor, sin rastro de Spectro", (() => {
+   const tema = { titulo: "PERSONAL — DASHBOARD DE VALES", creador: "Vales — Personal", acento: "FF1F3F7A", borde: "FF1A3566", grafica: "#24478f" };
+   let color = null;
+   const p = construirLibro(ExcelJSFalso(), VALES, { generado: HOY, tema, render: (x) => { color = x.color; return renderFalso(x); } });
+   const texto = p.getWorksheet("Dashboard").texto();
+   const despues = construirLibro(ExcelJSFalso(), VALES, { generado: HOY, render: renderFalso });
+   return /PERSONAL — DASHBOARD DE VALES/.test(texto) && !/SPECTRO/.test(texto) && p.creator === "Vales — Personal" &&
+     color === "#24478f" && /SPECTRO \/ MOBIL/.test(despues.getWorksheet("Dashboard").texto());
+})());
+
 console.log("\n2. Los KPI del Dashboard salen del conjunto exportado");
 eq("vales activos", M.activos, activosRef.length);
 eq("importe total", M.importeTotal, suma(activosRef));

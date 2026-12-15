@@ -93,7 +93,7 @@ const MSG_TARDA = /El guardado está tardando más de lo normal y sigue en curso
         }
         return route.continue();
       });
-      await page.goto(base);
+      await page.goto(base+'/?espacio=spectro');
       await page.waitForFunction(()=>document.querySelector('.denom-stock').textContent==='24 disponibles');
       const btn=page.locator('#btn-registrar'), aviso=page.locator('#guardado-incierto');
       const comprobar=page.locator('#btn-comprobar-guardado');

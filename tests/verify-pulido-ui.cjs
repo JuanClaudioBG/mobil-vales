@@ -45,6 +45,8 @@ const inventario = window.__sinInventario ? [] : [
   ...vales.map(v => ({folio:v.folio, monto:200, status:'asignado', batchId:v.batchId, asignadoValeId:v.id, vencimiento:'2099-12-31'})),
   {folio:'117710', monto:200, status:'disponible', vencimiento:'2099-12-31'},
   {folio:'117711', monto:500, status:'disponible', vencimiento:'2099-12-31'},
+  // En revisión con su código registrado (F2): «Aprobar» pide el PIN.
+  {folio:'117720', monto:200, status:'revision_requerida', motivoRevision:'folio-repetido', huella:'a'.repeat(64), vencimiento:'2099-12-31'},
 ];
 const tabla = (col) => col==='inventario' ? inventario : vales;
 const clave = (col) => col==='inventario' ? 'folio' : 'id';
@@ -99,7 +101,7 @@ async function abrir(browser, { sinInventario }) {
     }
     return route.continue();
   });
-  await page.goto(base);
+  await page.goto(base+'/?espacio=spectro');
   await page.waitForSelector('#vales-body tr');
   await page.waitForFunction(()=>document.querySelector('.denom-stock').textContent!=='Sin consultar');
   return {context,page,errors,avisos};
@@ -155,17 +157,23 @@ async function abrir(browser, { sinInventario }) {
       assert.deepEqual(await estado(),{lotes:3,commits:3,pines:3});
 
       // ---- 2. PIN encimado: el primero queda cancelado -------------------
+      // La tabla del inventario (con el folio en revisión) se pinta antes.
+      const vistaActual=await page.evaluate(()=>document.querySelector('.tab.active').dataset.view);
+      await page.click('.tab[data-view="inventario"]');
+      await page.selectOption('#inv-filtro-status','');
+      await page.waitForSelector('[data-approve-folio="117720"]');
+      await page.click(`.tab[data-view="${vistaActual}"]`);
       await tocarAnular('Vale Tres',1);
       await page.waitForSelector('#admin-pin-modal:not([hidden])');
       assert.match(await page.locator('#admin-pin-action').innerText(),/^Anular el vale de "Vale Tres"/);
       // Con ese PIN abierto, otra acción pide el suyo (se dispara por código:
       // el modal tapa la pantalla, pero dos flujos pueden coincidir igual).
-      const eleccion=page.waitForEvent('filechooser');
-      await page.evaluate(()=>document.querySelector('#btn-importar-pdf').click());
-      assert.match(await page.locator('#admin-pin-action').innerText(),/^Importar el PDF/);
+      // F2: importar ya no pide el PIN al empezar; aprobar un folio sí.
+      await page.evaluate(()=>document.querySelector('[data-approve-folio="117720"]').click());
+      await page.waitForFunction(()=>/^Aprobar el folio/.test(document.querySelector('#admin-pin-action').textContent));
       await page.fill('#admin-pin-input','0000');
       await page.click('#admin-pin-ok');
-      await eleccion; // el PIN correcto fue para la importación...
+      await page.waitForFunction(()=>!document.querySelector('#inv-error').hidden); // el PIN correcto fue para la aprobación (updateDoc ficticio, en la pestaña Inventario)...
       assert.equal(await page.locator('#admin-pin-modal').isHidden(),true);
       assert.equal((await estado()).lotes,3,'...y NO anuló el vale del PIN anterior');
       assert.equal(await page.locator('#vales-body tr').count(),1);

@@ -34,6 +34,7 @@ import vm from "node:vm";
 import { webcrypto } from "node:crypto";
 import * as utils from "../js/utils.js";
 import * as dashboardData from "../js/dashboard-data.js";
+import * as espacios from "../js/espacio.js"; // puro: se usa el real
 
 // --- Reloj de la prueba --------------------------------------------------------
 // Los vales de prueba son de noviembre de 2026 y el Historial abre en el mes en
@@ -329,6 +330,7 @@ function cargarApp({ almacenamiento = almacenamientoNormal(), versiones = ["prue
     ...utils,
     withRetry: (leer, opciones = {}) => utils.withRetry(leer, { ms: 1500, delayMs: 5, ...opciones }),
     ...dashboardData,
+    ...espacios,
 
     // inventario.js simulado (importa el SDK por URL; aquí no interviene).
     initInventario: () => { reg.inventarioIniciado++; },
@@ -363,7 +365,9 @@ function cargarApp({ almacenamiento = almacenamientoNormal(), versiones = ["prue
 
     // Navegador.
     document: documento,
-    location: { href: "http://localhost/", reload: () => { reg.recargas++; } },
+    // Con ?espacio=spectro, como la recarga de una pestaña ya en uso: sin él la
+    // app abriría el selector (js/selector.js), que aquí no interviene.
+    location: { href: "http://localhost/?espacio=spectro", reload: () => { reg.recargas++; } },
     fetch: async () => ({
       ok: true,
       json: async () => ({ version: versiones.length > 1 ? versiones.shift() : versiones[0] }),

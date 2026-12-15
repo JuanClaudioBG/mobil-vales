@@ -149,7 +149,7 @@ const comprobarSrc = extraerFuncion(appCode, "async function comprobarAntesDeAnu
 function construirComprobar({ vale, asignacion, lecturaFalla }) {
   const lecturas = { vale: 0, folio: 0 };
   const fabrica = new Function(
-    "withRetry", "getDocFromServer", "doc", "db", "COLLECTION", "folioDe", "asignacionDeFolio",
+    "withRetry", "getDocFromServer", "doc", "db", "rutaVales", "folioDe", "asignacionDeFolio",
     `${comprobarSrc}; return comprobarAntesDeAnular;`
   );
   const fn = fabrica(
@@ -159,7 +159,7 @@ function construirComprobar({ vale, asignacion, lecturaFalla }) {
       if (lecturaFalla) throw new Error("Connection failed.");
       return { exists: () => vale !== null, data: () => vale };
     },
-    () => ({}), {}, "vales", folioDe,
+    () => ({}), {}, ["vales"], folioDe,
     async () => { lecturas.folio++; return asignacion; }
   );
   return { fn, lecturas };
@@ -257,13 +257,13 @@ await testAsync("histórico con folio: devuelve SÓLO con lote, monto y sin due�
 
 await testAsync("histórico con inventario ilegible: LANZA (no se anula)", async () => {
   const fabrica = new Function(
-    "withRetry", "getDocFromServer", "doc", "db", "COLLECTION", "folioDe", "asignacionDeFolio",
+    "withRetry", "getDocFromServer", "doc", "db", "rutaVales", "folioDe", "asignacionDeFolio",
     `${comprobarSrc}; return comprobarAntesDeAnular;`
   );
   const fn = fabrica(
     withRetry,
     async () => ({ exists: () => true, data: () => ({ folio: "117765", batchId: "lote-1", monto: 200 }) }),
-    () => ({}), {}, "vales", folioDe,
+    () => ({}), {}, ["vales"], folioDe,
     async () => { throw new Error("Connection failed."); }
   );
   await assert.rejects(() => fn(FILA), /Connection failed/);
@@ -303,7 +303,7 @@ function construirAnular(escenario) {
   const fabrica = new Function(
     "requestAdminPin", "comprobarAntesDeAnular", "writeBatch", "doc", "serverTimestamp",
     "inventarioDocRef", "camposDevolucion", "commitConTiempo", "refrescarInventario",
-    "showToast", "loadVales", "formatFolio", "alert", "db", "COLLECTION", "console", "folioDe",
+    "showToast", "loadVales", "formatFolio", "alert", "db", "rutaVales", "console", "folioDe",
     "mensajeError", "operadorActual",
     `${anularSrc}; return anularVale;`
   );
@@ -336,7 +336,7 @@ function construirAnular(escenario) {
     async () => registro.recargas++,
     (f) => String(f),
     (m) => registro.alertas.push(m),
-    {}, "vales",
+    {}, ["vales"],
     { error: () => {}, warn: () => {}, log: () => {} }, folioDe, mensajeError,
     () => (escenario.sinCuenta ? null : OPERADOR)
   );
@@ -587,6 +587,7 @@ function clienteParaRecarga() {
     let commitsEnCurso = 0, saving = false, revisando = false;
     const personaSelect = { value: '' }, carrito = new Map(), notasInput = { value: '' };
     const confirmModal = { hidden: true }, qrModal = { hidden: true }, adminPinModal = { hidden: true };
+    const benModal = { hidden: true }, impModal = { hidden: true };
     const invProgress = { hidden: true };
     const accesoOcupado = () => false;
     ${commitSrc}
@@ -658,10 +659,13 @@ test("al guardar, el tiempo agotado avisa de que puede haberse guardado", () => 
   assert.match(app, /Puede que " \+\s*"los vales SÍ se guarden: no los registres de nuevo/);
 });
 
-test("las importaciones del PDF siguen sin tocarse", () => {
-  // Fuera de alcance: no se ha cambiado el lote de importación.
-  const importar = extraerFuncion(invCode, "async function importarPdf(");
-  assert.match(importar, /await batch\.commit\(\);/);
+test("las importaciones del PDF confirman cada lote tal cual (sin commitConTiempo)", () => {
+  // F2: la importación vive en js/importacion.js; cada lote de 10 se confirma
+  // con batch.commit() y un fallo detiene la importación (recuperable
+  // volviendo a importar el mismo PDF). No pasa por commitConTiempo.
+  const imp = soloCodigo(fs.readFileSync("js/importacion.js", "utf8"));
+  assert.match(extraerFuncion(imp, "function escribirLote("), /return batch\.commit\(\);/);
+  assert.ok(!/commitConTiempo/.test(imp));
 });
 
 // ===========================================================================

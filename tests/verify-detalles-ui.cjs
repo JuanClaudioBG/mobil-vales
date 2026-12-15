@@ -32,7 +32,8 @@ const firebase = `
 export const initializeApp = () => ({}), initializeFirestore = () => ({});
 export const collection = (_, col) => ({col});
 export const doc = (_, col, id) => ({col,id});
-export const where = (f, op, v) => ({f,v}), limit = n => ({n});
+export const where = (f, op, v) => ({f,op,v}), limit = n => ({n});
+export const documentId = () => '__id__';
 export const query = (ref,...cons) => ({...ref,cons});
 export const serverTimestamp = () => ({});
 export class Timestamp { constructor(d) {this.d=d} toDate(){return this.d} static fromDate(d){return new Timestamp(d)} static now(){return new Timestamp(new Date())} }
@@ -44,7 +45,8 @@ const history = [
   {id:'m3', qrCode:'SPECTRO-FUEL-2026-MONTO003', nombre:'Monto No Numerico', monto:NaN, ...base},
 ];
 const inventory = [{folio:'117700', monto:500, status:'asignado', vencimiento:'2026-12-31', asignadoA:'Vale Normal', asignadoEn:Timestamp.now(), importadoEn:Timestamp.now(), importadoPor:'Operador ficticio'}];
-function rows(q){let a=q.col==='inventario'?inventory:history;for(const c of q.cons||[]){if(c.f)a=a.filter(d=>d[c.f]===c.v);if(c.n)a=a.slice(0,c.n)}return a}
+// codigos/ y folios/ (registro global de F2): vacíos.
+function rows(q){let a=q.col==='inventario'?inventory:q.col==='vales'?history:[];for(const c of q.cons||[]){if(c.f==='__id__')a=a.filter(d=>(c.op==='in'?c.v:[c.v]).includes(d.id||d.folio));else if(c.f)a=a.filter(d=>d[c.f]===c.v);if(c.n)a=a.slice(0,c.n)}return a}
 function qrFicticio(){const c=document.createElement('canvas');c.width=c.height=120;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,120,120);x.fillStyle='#000';x.fillRect(20,20,40,40);x.fillRect(70,70,30,30);return c.toDataURL('image/png').split(',')[1]}
 export async function getCountFromServer(q){return {data:()=>({count:rows(q).length})}}
 export async function getDocsFromServer(q){return {docs:rows(q).map(d=>({id:d.id||d.folio,data:()=>({...d})}))}}
@@ -115,7 +117,7 @@ const excel = `export async function generarLibroExcel(){ throw window.__excelEr
     const scriptsJsqr=()=>page.locator('script[src*="jsqr" i]').count();
     const tab=(vista)=>page.click(`.tab[data-view="${vista}"]`);
 
-    await page.goto(base);
+    await page.goto(base+'/?espacio=spectro');
     await page.waitForSelector('#vales-body tr');
 
     // ---- 1a. Al abrir la app, jsQR ni se pide ni se inyecta --------------
@@ -171,13 +173,20 @@ const excel = `export async function generarLibroExcel(){ throw window.__excelEr
 
     // ---- 1b. Al importar un PDF sí se carga ------------------------------
     await tab('inventario');
+    // F2: el PIN se pide al confirmar; antes, la vista previa (que aquí no
+    // tiene nada nuevo que importar y sólo se cierra).
+    let vistaPrevia='';
     const importar=async()=>{
+      vistaPrevia='';
       const eleccion=page.waitForEvent('filechooser');
       await page.click('#btn-importar-pdf');
-      await page.fill('#admin-pin-input','0000');
-      await page.click('#admin-pin-ok');
       await (await eleccion).setFiles({name:'vales-ficticios.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-ficticio')});
-      await page.waitForFunction(()=>!document.querySelector('#btn-importar-pdf').disabled&&(!document.querySelector('#inv-error').hidden||!document.querySelector('#inv-resumen').hidden));
+      await page.waitForFunction(()=>!document.querySelector('#inv-error').hidden||!document.querySelector('#imp-modal').hidden);
+      if(await page.locator('#imp-modal').isVisible()){
+        vistaPrevia=await page.locator('#imp-cuerpo').innerText();
+        await page.click('#imp-cancelar');
+      }
+      await page.waitForFunction(()=>!document.querySelector('#btn-importar-pdf').disabled);
     };
     // Primero con la CDN caída: mismo aviso de siempre, y nada memorizado.
     jsqrFalla=true;
@@ -191,7 +200,8 @@ const excel = `export async function generarLibroExcel(){ throw window.__excelEr
     await importar();
     assert.deepEqual(pedidosJsqr,[JSQR_URL,JSQR_URL],'el fallo no quedó memorizado');
     assert.equal(await page.locator('#inv-error').isVisible(),false);
-    assert.match(await page.locator('#inv-resumen').innerText(),/No se importó ningún vale nuevo: los 1 folios del PDF ya estaban en el inventario/);
+    assert.match(vistaPrevia,/No hay vales nuevos para el inventario Spectro/);
+    assert.match(vistaPrevia,/1 · Ya están en este inventario/);
     assert.equal(await scriptsJsqr(),1);
     assert.equal(await page.evaluate(()=>window.__jsqrUsos),1,'el QR del PDF se validó con jsQR');
     // Otra importación: se reutiliza, sin pedirlo ni inyectarlo de nuevo.

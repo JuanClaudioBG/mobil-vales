@@ -118,7 +118,7 @@ const DELTA_CLASE = { '↑': 'stat-trend--up', '↓': 'stat-trend--down', '=': '
         if (url.pathname === '/js/config.js') return route.fulfill({ contentType: 'application/javascript', body: config });
         return route.continue();
       });
-      await page.goto(base);
+      await page.goto(base+'/?espacio=spectro');
       await page.waitForSelector('#vales-body tr');
       await page.click('[data-view="dashboard"]');
       await page.waitForFunction(() => window.Chart?.getChart(document.querySelector('#dash-chart')));

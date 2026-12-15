@@ -376,8 +376,10 @@ test("doSave() consume la reserva; ya no vuelve a elegir folios", () => {
     !/tomarFolios\(/.test(appCode),
     "tomarFolios() elegía folios en el momento de guardar; ya no debe existir"
   );
-  // El QR de prueba sólo puede salir cuando NO hay folio reservado.
-  assert.match(doSave, /pick \? `COMBUSA-\$\{pick\.folio\}` : makeQrCode\(anio\)/);
+  // F2: la app ya no genera códigos propios. Sin folio no hay vale, y el
+  // código del vale es su folio con el prefijo del espacio.
+  assert.match(doSave, /if \(!pick\) throw new Error\(/);
+  assert.match(doSave, /const qrCode = `\$\{ESP\.prefijoCodigo\}\$\{pick\.folio\}`;/);
 });
 
 await testAsync("doSave real vincula cada ID generado con su inventario en el mismo lote", async () => {
@@ -411,7 +413,7 @@ await testAsync("doSave real vincula cada ID generado con su inventario en el mi
     marcarAsignadosLocal: noop, closeConfirm: noop, valeForm: { reset: noop }, clearCart: noop,
     updateCategoriaAuto: noop, fechaAnteriorToggle: {}, fechaValeInput: {}, todayInput: () => "2026-11-15",
     updateFechaToggle: noop, personaSelect: { focus: noop }, showToast: noop, loadVales: async () => {},
-    openQrModal: noop, makeQrCode: () => { throw new Error("no se deben emitir QR de prueba"); },
+    openQrModal: noop, ESP: { prefijoCodigo: "COMBUSA-" },
     console: { error: (e) => { throw e; } },
   };
   ctx.registroIncierto = null;
@@ -510,10 +512,11 @@ await testAsync("confirmación: un renglón por vale, monto junto a su folio", a
   assert.equal(lineasFolios(veinte.map(() => 200), veinte).length, 20);
 });
 
-test("el registro exige inventario aunque permanezcan utilidades del QR histórico", () => {
-  // Se conserva la utilidad anterior; no autoriza nuevas altas sin folio.
-  assert.match(appCode, /function makeQrCode\(/);
-  assert.match(appCode, /SPECTRO-FUEL-\$\{year\}/);
+test("el registro exige inventario y la app ya no genera códigos de prueba", () => {
+  // F2: el generador SPECTRO-FUEL desapareció; los vales históricos que lo
+  // llevan se siguen mostrando a partir de su `qrCode` guardado.
+  assert.ok(!/function makeQrCode\(/.test(appCode), "no debe quedar el generador de códigos");
+  assert.ok(!/SPECTRO-FUEL-\$\{/.test(appCode), "ningún código SPECTRO-FUEL nuevo");
   // Pero el registro ya no puede llegar ahí a ciegas: el bloqueo va antes.
   const revisar = extraerFuncion(appCode, "async function revisarInventario(");
   assert.match(revisar, /inventarioIlegible\(\)/);

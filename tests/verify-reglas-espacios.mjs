@@ -21,11 +21,14 @@
 //       ocultar sí, borrar o cambiar la categoría no;
 //    7. cliente de F1 contra reglas F2: registra y anula igual; su
 //       importación (sin huella) ya no entra;
-//    8. lecturas: sólo los operadores leen Personal y los registros.
+//    8. lecturas: sólo los operadores leen Personal y los registros;
+//    9. los documentos que construye el cliente (js/importacion-plan.js), en
+//       lotes de 10, pasan tal cual.
 // ============================================================================
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { createHash } from "node:crypto";
+import { createHash, webcrypto } from "node:crypto";
+import * as plan from "../js/importacion-plan.js";
 import { OP1, OP2, AJENO, cabeceraDe, cargarReglas, reglasDePrueba } from "./apoyo/identidad.mjs";
 import { regenerar } from "../herramientas/reglas/espacios.mjs";
 
@@ -372,6 +375,28 @@ await prueba("QR ilegible: entra bloqueado y sólo se aprueba con una lectura v�
   // Ilegible que dice traer huella: no.
   denegado(await commit([wInv("spectro", "706001", { status: "revision_requerida", motivoRevision: "qr-ilegible", decodeError: true, decodedPayload: null, folioCanonico: "706001", huella: huellaDe("x") })]), "ilegible con huella");
 });
+await prueba("al aprobar con lectura, el folio libre queda registrado; uno ajeno no se toca", async () => {
+  // Como la app: lectura + código + folio (si nadie lo tiene aún) en un lote.
+  await abrirRegistro();
+  for (const esp of ["spectro", "personal"]) {
+    aceptado(await commit(importarIlegible(esp, "706100")), `ilegible en ${esp}`);
+    const qr = qrDe("706100", `A-${esp}`);
+    const [inv, cod] = aprobarConLectura(esp, "706100", qr);
+    if (esp === "spectro") {
+      aceptado(await commit([inv, cod, wFolio(esp, "706100", huellaDe(qr))]), "aprobar y reclamar el folio libre");
+      assert.equal((await leer("folios/706100")).huella, huellaDe(qr));
+    } else {
+      // Ya lo tiene Spectro: el folio global no se puede pisar.
+      await duplicadoRechazado([inv, cod, wFolio(esp, "706100", huellaDe(qr))], "reclamar un folio ajeno");
+      aceptado(await commit([inv, cod]), "aprobar sin reclamarlo");
+      assert.equal((await leer("folios/706100")).espacio, "spectro");
+    }
+  }
+  // El folio sólo puede apuntar a la huella que el vale tiene DESPUÉS del lote.
+  aceptado(await commit(importarIlegible("spectro", "706200")), "ilegible");
+  const [inv, cod] = aprobarConLectura("spectro", "706200", qrDe("706200", "B"));
+  denegado(await commit([inv, cod, wFolio("spectro", "706200", huellaDe(qrDe("706200", "C")))]), "folio con otra huella");
+});
 await prueba("la corrección no puede usar un código que ya es de otro folio", async () => {
   aceptado(await commit(importar("spectro", "707000")), "importar");
   aceptado(await commit(importarIlegible("spectro", "707001")), "ilegible");
@@ -480,6 +505,48 @@ await prueba("sólo los operadores leen Personal, los registros y el control", a
     assert.equal((await leerComo(ruta, HAJENA)).code, "PERMISSION_DENIED", `ajena no lee ${ruta}`);
     assert.equal((await leerComo(ruta, {})).code, "PERMISSION_DENIED", `sin cuenta no lee ${ruta}`);
   }
+});
+
+// ---------------------------------------------------------------------------------
+console.log("\n== 9. Documentos del cliente ==");
+function lotesDelCliente(espacio, importar) {
+  // Lo mismo que escribirLote() de js/importacion.js, por REST.
+  return plan.partirEnLotes(importar).map((lote) => lote.flatMap((item) => {
+    const { v, tipo } = item;
+    const d = plan.documentoInventario(item, OP1);
+    const w = [{
+      update: { name: nombre(`${RUTA[espacio]}inventario/${v.folio}`), fields: fields(d) },
+      updateTransforms: [{ fieldPath: "importadoEn", ...AHORA }],
+    }];
+    if (tipo !== "ilegible") w.push({ ...wCodigo(espacio, v.folio, v.huella), currentDocument: undefined });
+    if (tipo === "disponible") w.push({ ...wFolio(espacio, v.folio, v.huella), currentDocument: undefined });
+    return w.map(({ currentDocument, ...x }) => x);
+  }));
+}
+await prueba("importación del cliente en Personal: lotes de 10 con disponibles, repetidos e ilegibles", async () => {
+  await abrirRegistro();
+  aceptado(await commit(importar("spectro", "720050", qrDe("720050", "ORIGINAL"))), "folio ya registrado en Spectro");
+  const vouchers = [
+    ...Array.from({ length: 12 }, (_, i) => ({ folio: String(720000 + i), monto: i % 2 ? 500 : 200, vencimiento: "2027-03-31", qrImageBase64: "UE5H", decodedPayload: qrDe(String(720000 + i), "PDF"), decodeError: false })),
+    { folio: "0720050", monto: 200, vencimiento: null, qrImageBase64: "UE5H", decodedPayload: qrDe("0720050", "OTRO"), decodeError: false },
+    { folio: "720099", monto: 1000, vencimiento: "2027-03-31", qrImageBase64: "UE5H", decodedPayload: null, decodeError: true },
+  ];
+  const vales = await plan.prepararVales(vouchers, webcrypto.subtle);
+  const { importar: items, omitir } = plan.clasificar(vales, {
+    espacio: "personal", enEsteEspacio: new Set(), montos: [200, 300, 500, 1000],
+    codigos: new Map(), folios: new Map([["720050", { espacio: "spectro", folio: "720050", huella: huellaDe(qrDe("720050", "ORIGINAL")) }]]),
+  });
+  assert.equal(omitir.length, 0);
+  assert.deepEqual(items.map((i) => i.tipo).filter((t) => t !== "disponible"), ["repetido", "ilegible"]);
+  const lotes = lotesDelCliente("personal", items);
+  assert.equal(lotes.length, 2);
+  for (const [i, l] of lotes.entries()) aceptado(await commit(l), `lote ${i + 1}`);
+  assert.equal((await leer("espacios/personal/inventario/720011")).status, "disponible");
+  assert.equal((await leer("espacios/personal/inventario/0720050")).motivoRevision, "folio-repetido");
+  assert.equal((await leer("espacios/personal/inventario/720099")).motivoRevision, "qr-ilegible");
+  assert.equal((await leer(`codigos/${huellaDe(qrDe("720003", "PDF"))}`)).espacio, "personal");
+  // Repetir el mismo lote (p. ej. una pestaña que no se enteró): se rechaza entero.
+  denegado(await commit(lotes[1]), "lote repetido");
 });
 
 console.log(`\n✅ ${n} comprobaciones de espacios y registro global OK (emulador; datos ficticios)`);

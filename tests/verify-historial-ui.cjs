@@ -60,7 +60,7 @@ export function updateDoc(){window.__writes++;throw new Error('Escrituras prohib
         }
         return route.continue();
       });
-      await page.goto(base);
+      await page.goto(base+'/?espacio=spectro');
       await page.evaluate(()=>{
         window.__holdCounts=false;
         const c=document.createElement('canvas');c.width=64;c.height=64;

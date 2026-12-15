@@ -102,6 +102,19 @@ async function crearPin(page,pin='0000'){
   await entrarConCuenta(page,OP1);
   await visible(page,'#nombre-form');await page.fill('#nombre-input',OP1.nombre);await page.click('#nombre-guardar');
   await crearPin(page);
+  // F2 (D9): carga nueva sin ?espacio → selector tras el PIN, con el saldo y
+  // los vales disponibles de cada espacio (agregación real contra las reglas).
+  await visible(page,'#selector-espacio');
+  await page.waitForFunction(()=>[...document.querySelectorAll('.espacio-opcion [data-vales]')].every(n=>n.textContent!=='Consultando…'));
+  assert.equal(await page.locator('[data-espacio="spectro"] [data-vales]').innerText(),'3 vales disponibles');
+  assert.equal(await page.locator('[data-espacio="spectro"] [data-saldo]').innerText(),'$1,000');
+  assert.equal(await page.locator('[data-espacio="personal"] [data-vales]').innerText(),'0 vales disponibles','Personal empieza vacío');
+  assert.equal(await page.locator('#app-screen').isVisible(),false,'nada de la app detrás del selector');
+  fs.mkdirSync(out,{recursive:true});await page.screenshot({path:path.join(out,`selector-${width}.png`)});
+  await page.click('.espacio-opcion[data-espacio="spectro"]');
+  await page.waitForSelector('#selector-espacio',{state:'hidden'});
+  assert.match(page.url(),/[?&]espacio=spectro\b/,'el espacio queda en la URL para las recargas');
+  assert.equal(await page.locator('#btn-espacio').innerText(),'Spectro\n⇄');
   await page.waitForSelector('#app-screen:not([hidden])');
   assert.equal(await page.locator('#registradoPor').innerText(),OP1.nombre,'«Registrado por» sale de la cuenta');
   assert.equal(await page.locator('#registradoPor').evaluate(n=>n.tagName),'STRONG','no es un campo editable');
@@ -196,6 +209,7 @@ async function crearPin(page,pin='0000'){
     return route.continue();
    });
    await p.goto(origin);await entrarConCuenta(p,AJENA);await crearPin(p,'1234');
+   // El selector también lee: a una cuenta sin acceso la saca igual.
    await visible(p,'#login-form');
    assert.match(await p.locator('#acceso-mensaje').innerText(),/ya no tiene acceso|no está autorizada/);
    assert.equal(await p.locator('#vales-body tr').count(),0,'ningún vale llegó a pintarse');

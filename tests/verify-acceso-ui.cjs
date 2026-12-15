@@ -39,7 +39,9 @@ export const where = (f, op, v) => ({f,v}), limit = n => ({n});
 export const query = (ref,...cons) => ({...ref,cons});
 export const serverTimestamp = () => ({});
 export class Timestamp { constructor(d) {this.d=d} toDate(){return this.d} static fromDate(d){return new Timestamp(d)} static now(){return new Timestamp(new Date())} }
-const inventory = Array.from({length:3},(_,i)=>({folio:String(117700+i),monto:200,status:'disponible',vencimiento:'2099-12-31'}));
+// Más uno en revisión con su código ya registrado (F2: se aprueba con el PIN).
+const inventory = [...Array.from({length:3},(_,i)=>({folio:String(117700+i),monto:200,status:'disponible',vencimiento:'2099-12-31'})),
+  {folio:'117799',monto:200,status:'revision_requerida',motivoRevision:'folio-repetido',huella:'a'.repeat(64),vencimiento:'2099-12-31'}];
 function rows(q){let a=q.col==='inventario'?inventory:[];for(const c of q.cons||[]){if(c.f)a=a.filter(d=>d[c.f]===c.v);if(c.n)a=a.slice(0,c.n)}return a}
 const denegado = () => Object.assign(new Error('Missing or insufficient permissions.'), {code:'permission-denied'});
 export async function getCountFromServer(q){window.__lecturas=(window.__lecturas||0)+1;if(window.__denegar)throw denegado();return {data:()=>({count:rows(q).length})}}
@@ -102,7 +104,7 @@ async function ocultar(page, oculto) {
     console.log('\n== Alta del teléfono: contraseña → nombre → PIN ==');
     await caso('sin sesión: pide correo y contraseña y no lee nada', async () => {
       const { page, errores, context } = await abrir(browser);
-      await page.goto(base);
+      await page.goto(base+'/?espacio=spectro');
       await visible(page, '#login-form');
       assert.equal(await page.locator('#app-screen').isHidden(), true);
       assert.equal(await page.evaluate(() => window.__lecturas || 0), 0, 'sin cuenta no se lee Firestore');
@@ -115,7 +117,7 @@ async function ocultar(page, oculto) {
 
     await caso('contraseña equivocada: mensaje sin decir qué falló y la contraseña se borra', async () => {
       const { page, context } = await abrir(browser);
-      await page.goto(base);
+      await page.goto(base+'/?espacio=spectro');
       await visible(page, '#login-form');
       await page.fill('#login-email', NUEVA.correo);
       await page.fill('#login-password', 'otra-clave');
@@ -133,7 +135,7 @@ async function ocultar(page, oculto) {
 
     await caso('«¿Olvidaste tu contraseña?»: pide el correo y no revela si existe', async () => {
       const { page, context } = await abrir(browser);
-      await page.goto(base);
+      await page.goto(base+'/?espacio=spectro');
       await visible(page, '#login-form');
       await page.click('#login-olvide');
       assert.match(await texto(page, '#login-error'), /Escribe tu correo/);
@@ -147,7 +149,7 @@ async function ocultar(page, oculto) {
 
     await caso('alta completa: nombre (una vez), PIN nuevo con validación y entra a la app', async () => {
       const { page, errores, context } = await abrir(browser);
-      await page.goto(base);
+      await page.goto(base+'/?espacio=spectro');
       await visible(page, '#login-form');
       await page.fill('#login-email', NUEVA.correo);
       await page.fill('#login-password', CLAVE);
@@ -188,7 +190,7 @@ async function ocultar(page, oculto) {
     console.log('\n== Desbloqueo con el PIN del teléfono ==');
     await caso('recarga al momento (p. ej. versión nueva): entra sin pedir el PIN', async () => {
       const { page, context } = await abrir(browser, { semilla: [acceso.sesionAbierta()] });
-      await page.goto(base);
+      await page.goto(base+'/?espacio=spectro');
       await page.waitForSelector('#app-screen:not([hidden])');
       await page.reload();
       await page.waitForSelector('#app-screen:not([hidden])');
@@ -198,7 +200,7 @@ async function ocultar(page, oculto) {
 
     await caso('sesión guardada en otra pestaña o tras cerrar la app: pide el PIN y saluda por nombre', async () => {
       const { page, context } = await abrir(browser, { semilla: [acceso.sesionAbierta({ desbloqueada: false })] });
-      await page.goto(base);
+      await page.goto(base+'/?espacio=spectro');
       await visible(page, '#pin-form');
       assert.equal(await texto(page, '#pin-saludo'), `Hola, ${OPERADOR.nombre}`);
       assert.equal(await page.evaluate(() => window.__lecturas || 0), 0, 'sin PIN no se lee nada');
@@ -214,7 +216,7 @@ async function ocultar(page, oculto) {
 
     await caso('desde el 5.º error: espera obligatoria (30 s) y aviso de intentos restantes', async () => {
       const { page, context } = await abrir(browser, { semilla: [acceso.sesionAbierta({ desbloqueada: false, fallos: 4 })], reloj: true });
-      await page.goto(base);
+      await page.goto(base+'/?espacio=spectro');
       await visible(page, '#pin-form');
       await page.fill('#pin-input', '9999');
       await page.waitForFunction(() => document.getElementById('pin-input').disabled);
@@ -232,7 +234,7 @@ async function ocultar(page, oculto) {
 
     await caso('la espera sobrevive a recargar la página', async () => {
       const { page, context } = await abrir(browser, { semilla: [acceso.sesionAbierta({ desbloqueada: false, fallos: 4 })] });
-      await page.goto(base);
+      await page.goto(base+'/?espacio=spectro');
       await visible(page, '#pin-form');
       await page.fill('#pin-input', '9999');
       await page.waitForFunction(() => document.getElementById('pin-input').disabled);
@@ -245,7 +247,7 @@ async function ocultar(page, oculto) {
 
     await caso('10.º error: borra el PIN, cierra la sesión y pide la contraseña', async () => {
       const { page, context } = await abrir(browser, { semilla: [acceso.sesionAbierta({ desbloqueada: false, fallos: 9 })] });
-      await page.goto(base);
+      await page.goto(base+'/?espacio=spectro');
       await visible(page, '#pin-form');
       await page.fill('#pin-input', '9999');
       await visible(page, '#login-form');
@@ -257,7 +259,7 @@ async function ocultar(page, oculto) {
 
     await caso('sesión guardada SIN PIN en este teléfono: no crea uno sin contraseña', async () => {
       const { page, context } = await abrir(browser, { semilla: [acceso.sesionAbierta({ desbloqueada: false, conPin: false })] });
-      await page.goto(base);
+      await page.goto(base+'/?espacio=spectro');
       await visible(page, '#login-form');
       assert.match(await texto(page, '#acceso-mensaje'), /Por seguridad, vuelve a entrar/);
       assert.equal(await page.evaluate(() => window.__lecturas || 0), 0);
@@ -267,7 +269,7 @@ async function ocultar(page, oculto) {
     console.log('\n== Bloqueo encima de la app ==');
     await caso('🔒 bloquea al momento; el PIN devuelve la app tal como estaba', async () => {
       const { page, context } = await abrir(browser, { semilla: [acceso.sesionAbierta()] });
-      await page.goto(base);
+      await page.goto(base+'/?espacio=spectro');
       await page.waitForSelector('#app-screen:not([hidden])');
       await page.selectOption('#persona', 'Persona Ficticia');
       await page.click('#btn-bloquear');
@@ -286,7 +288,7 @@ async function ocultar(page, oculto) {
 
     await caso('5 minutos sin uso: se bloquea solo', async () => {
       const { page, context } = await abrir(browser, { semilla: [acceso.sesionAbierta({ desbloqueada: false })], reloj: true });
-      await page.goto(base);
+      await page.goto(base+'/?espacio=spectro');
       await visible(page, '#pin-form');
       await page.fill('#pin-input', PIN);
       await page.waitForSelector('#app-screen:not([hidden])');
@@ -300,7 +302,7 @@ async function ocultar(page, oculto) {
 
     await caso('la actividad reinicia la cuenta de inactividad', async () => {
       const { page, context } = await abrir(browser, { semilla: [acceso.sesionAbierta({ desbloqueada: false })], reloj: true });
-      await page.goto(base);
+      await page.goto(base+'/?espacio=spectro');
       await visible(page, '#pin-form');
       await page.fill('#pin-input', PIN);
       await page.waitForSelector('#app-screen:not([hidden])');
@@ -313,7 +315,7 @@ async function ocultar(page, oculto) {
 
     await caso('segundo plano: menos de 60 s no bloquea; 60 s o más, sí; mientras tanto tapa la app', async () => {
       const { page, context } = await abrir(browser, { semilla: [acceso.sesionAbierta({ desbloqueada: false })], reloj: true });
-      await page.goto(base);
+      await page.goto(base+'/?espacio=spectro');
       await visible(page, '#pin-form');
       await page.fill('#pin-input', PIN);
       await page.waitForSelector('#app-screen:not([hidden])');
@@ -333,7 +335,7 @@ async function ocultar(page, oculto) {
     console.log('\n== Recargas: no saltan el PIN ni los bloqueos, no reinician errores, no alargan la sesión ==');
     await caso('recargar no alarga la sesión: la inactividad cuenta desde el último uso real', async () => {
       const { page, context } = await abrir(browser, { semilla: [acceso.sesionAbierta({ desbloqueada: false })], reloj: true });
-      await page.goto(base);
+      await page.goto(base+'/?espacio=spectro');
       await visible(page, '#pin-form');
       await page.fill('#pin-input', PIN);
       await page.waitForSelector('#app-screen:not([hidden])');
@@ -352,7 +354,7 @@ async function ocultar(page, oculto) {
 
     await caso('recargar con la app bloqueada (🔒) pide el PIN y no lee nada', async () => {
       const { page, context } = await abrir(browser, { semilla: [acceso.sesionAbierta()] });
-      await page.goto(base);
+      await page.goto(base+'/?espacio=spectro');
       await page.waitForSelector('#app-screen:not([hidden])');
       await page.click('#btn-bloquear');
       await visible(page, '#pin-form');
@@ -365,7 +367,7 @@ async function ocultar(page, oculto) {
 
     await caso('recargar tras 60 s o más en segundo plano pide el PIN', async () => {
       const { page, context } = await abrir(browser, { semilla: [acceso.sesionAbierta({ desbloqueada: false })], reloj: true });
-      await page.goto(base);
+      await page.goto(base+'/?espacio=spectro');
       await visible(page, '#pin-form');
       await page.fill('#pin-input', PIN);
       await page.waitForSelector('#app-screen:not([hidden])');
@@ -380,7 +382,7 @@ async function ocultar(page, oculto) {
     await caso('recargar no reinicia los errores del PIN', async () => {
       const { page, context } = await abrir(browser, { semilla: [acceso.sesionAbierta({ desbloqueada: false })] });
       const fallos = () => page.evaluate((u) => JSON.parse(localStorage.getItem('vales_pin_v1:' + u)).fallos, OPERADOR.uid);
-      await page.goto(base);
+      await page.goto(base+'/?espacio=spectro');
       await visible(page, '#pin-form');
       for (const [i, p] of [[1, '1111'], [2, '2222']]) {
         await page.fill('#pin-input', p);
@@ -398,7 +400,7 @@ async function ocultar(page, oculto) {
 
     await caso('un 10.º error desde el bloqueo también cierra la sesión', async () => {
       const { page, context } = await abrir(browser, { semilla: [acceso.sesionAbierta()] });
-      await page.goto(base);
+      await page.goto(base+'/?espacio=spectro');
       await page.waitForSelector('#app-screen:not([hidden])');
       await page.evaluate((uid) => {
         const k = 'vales_pin_v1:' + uid; const r = JSON.parse(localStorage.getItem(k)); r.fallos = 9; localStorage.setItem(k, JSON.stringify(r));
@@ -415,10 +417,11 @@ async function ocultar(page, oculto) {
     console.log('\n== Confirmación con el PIN (anular, aprobar, importar) ==');
     await caso('la confirmación usa el PIN local y cuenta los errores', async () => {
       const { page, context } = await abrir(browser, { semilla: [acceso.sesionAbierta()] });
-      await page.goto(base);
+      await page.goto(base+'/?espacio=spectro');
       await page.waitForSelector('#app-screen:not([hidden])');
       await page.click('[data-view="inventario"]');
-      await page.click('#btn-importar-pdf');
+      await page.selectOption('#inv-filtro-status', '');
+      await page.click('[data-approve-folio="117799"]');
       await visible(page, '#admin-pin-modal');
       assert.equal(await page.locator('#admin-pin-modal h2').innerText(), 'Confirma con tu PIN');
       assert.equal(await page.locator('#admin-pin-input').getAttribute('maxlength'), '4');
@@ -434,7 +437,7 @@ async function ocultar(page, oculto) {
     console.log('\n== Cierre de sesión y acceso revocado ==');
     await caso('«Cerrar sesión» en Admin: confirma, borra el PIN y pide la contraseña', async () => {
       const { page, context, dialogos } = await abrir(browser, { semilla: [acceso.sesionAbierta()] });
-      await page.goto(base);
+      await page.goto(base+'/?espacio=spectro');
       await page.waitForSelector('#app-screen:not([hidden])');
       await page.click('[data-view="admin"]');
       await page.click('#btn-cerrar-sesion');
@@ -447,7 +450,7 @@ async function ocultar(page, oculto) {
 
     await caso('«Olvidé mi PIN»: cierra la sesión para crear otro con la contraseña', async () => {
       const { page, context, dialogos } = await abrir(browser, { semilla: [acceso.sesionAbierta({ desbloqueada: false })] });
-      await page.goto(base);
+      await page.goto(base+'/?espacio=spectro');
       await visible(page, '#pin-form');
       await page.click('#pin-olvide');
       await visible(page, '#login-form');
@@ -463,7 +466,7 @@ async function ocultar(page, oculto) {
 
     await caso('las reglas rechazan la lectura (cuenta no autorizada o revocada): sale sin borrar el PIN', async () => {
       const { page, context } = await abrir(browser, { semilla: [acceso.sesionAbierta(), 'window.__denegar = true;'] });
-      await page.goto(base);
+      await page.goto(base+'/?espacio=spectro');
       await visible(page, '#login-form');
       assert.match(await texto(page, '#acceso-mensaje'), /ya no tiene acceso/);
       assert.equal(await page.locator('#vales-body tr').count(), 0);
@@ -474,7 +477,7 @@ async function ocultar(page, oculto) {
     await caso('navegador sin almacenamiento local: no entra y explica por qué', async () => {
       const bloquear = `Object.defineProperty(window, 'localStorage', { configurable: true, get() { throw new DOMException('bloqueado', 'SecurityError'); } });`;
       const { page, context, errores } = await abrir(browser, { semilla: [bloquear], cuentas: false });
-      await page.goto(base);
+      await page.goto(base+'/?espacio=spectro');
       await visible(page, '#acceso-mensaje');
       assert.match(await texto(page, '#acceso-mensaje'), /no deja guardar datos/);
       for (const id of ['login-form', 'pin-form', 'pin-nuevo-form', 'app-screen']) {

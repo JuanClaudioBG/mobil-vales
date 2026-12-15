@@ -63,7 +63,7 @@ export function updateDoc(){window.__writes++;throw new Error('Escrituras prohib
         }
         return route.continue();
       });
-      await page.goto(base);
+      await page.goto(base+'/?espacio=spectro');
       await page.evaluate(()=>window.__holdCounts=false);
       await page.click('[data-view="inventario"]');
       await page.waitForSelector('#inv-body tr');

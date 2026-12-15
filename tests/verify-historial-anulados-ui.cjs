@@ -70,7 +70,7 @@ export function updateDoc(){window.__writes++;throw new Error('Escrituras prohib
         if(url.pathname==='/js/config.js')return route.fulfill({contentType:'application/javascript',body:config});
         return route.continue();
       });
-      await page.goto(base);
+      await page.goto(base+'/?espacio=spectro');
       await page.waitForSelector('#vales-body tr');
       const filas=page.locator('#vales-body tr');
       const nombres=()=>page.locator('#vales-body .hist-nombre').evaluateAll(els=>els.map(e=>e.firstChild.textContent.trim()));

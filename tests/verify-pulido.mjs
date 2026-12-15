@@ -78,7 +78,7 @@ function construirAnular(escenario = {}) {
   const reg = { lotes: 0, commits: 0, alertas: [], toasts: [], cargas: 0, comprobaciones: 0 };
   const fabrica = new Function(
     "requestAdminPin", "comprobarAntesDeAnular", "writeBatch", "commitConTiempo", "doc", "db",
-    "COLLECTION", "serverTimestamp", "inventarioDocRef", "camposDevolucion", "refrescarInventario",
+    "rutaVales", "serverTimestamp", "inventarioDocRef", "camposDevolucion", "refrescarInventario",
     "showToast", "loadVales", "alert", "mensajeError", "folioDe", "formatFolio", "console",
     "operadorActual",
     `${anularSrc}\n${candadoSrc}\nreturn { anularUnaVez, enCurso: () => [...anulacionesEnCurso] };`
@@ -96,7 +96,7 @@ function construirAnular(escenario = {}) {
       if (escenario.commit) return escenario.commit(reg.commits);
       return { ok: true };
     },
-    (_, col, id) => ({ col, id }), {}, "vales", () => "TS",
+    (_, col, id) => ({ col, id }), {}, ["vales"], () => "TS",
     (folio) => ({ folio }), (id) => ({ status: "disponible", de: id }),
     async () => {}, (m) => reg.toasts.push(m), async () => { reg.cargas++; },
     (m) => reg.alertas.push(m), (err, accion) => `No se pudo ${accion}.`,

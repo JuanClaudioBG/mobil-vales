@@ -59,7 +59,7 @@ export function updateDoc(){window.__writes++;throw new Error('Escrituras prohib
         }
         return route.continue();
       });
-      await page.goto(base);
+      await page.goto(base+'/?espacio=spectro');
       await page.waitForSelector('.denom-stock');
       assert.deepEqual(await page.locator('.denom-stock').allTextContents(),Array(4).fill('Sin consultar'));
       await page.evaluate(()=>window.__holdCounts=false);

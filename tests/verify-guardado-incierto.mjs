@@ -92,7 +92,7 @@ function cliente({ commitImpl, leerVale = async () => ({ exists: () => false }) 
     formError: { hidden: true, textContent: "" },
     inventarioVacio: () => false, // actualizarAccionRegistro() lo consulta; aquí hay inventario
     avisoIncierto: { hidden: true }, avisoInciertoMsg: { textContent: "" },
-    db: {}, valesRef: { col: "vales" }, COLLECTION: "vales",
+    db: {}, valesRef: { col: "vales" }, rutaVales: ["vales"], ESP: { prefijoCodigo: "COMBUSA-" },
     doc: (base, col, id) => (col === undefined ? { id: `AUTO${++nextId}` } : { col, id }),
     serverTimestamp: () => "TS",
     inventarioDocRef: (folio) => ({ folio }),
@@ -361,7 +361,7 @@ await test("el submit de #btn-registrar no reserva con un guardado incierto", ()
 
 await test("«Comprobar ahora» sólo lee: getDocFromServer con withRetry, sin onSnapshot ni escrituras", () => {
   const src = extraerFuncion(appCode, "async function comprobarGuardadoAhora(");
-  assert.match(src, /withRetry\(\(\) => getDocFromServer\(doc\(db, COLLECTION, reg\.valeIds\[0\]\)\)\)/);
+  assert.match(src, /withRetry\(\(\) => getDocFromServer\(doc\(db, \.\.\.rutaVales, reg\.valeIds\[0\]\)\)\)/);
   for (const prohibido of [/onSnapshot/, /\.commit\(/, /commitConTiempo/, /writeBatch/, /doSave/, /setDoc|updateDoc/]) {
     assert.doesNotMatch(src, prohibido);
   }
